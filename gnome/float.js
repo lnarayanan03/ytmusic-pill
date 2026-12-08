@@ -151,7 +151,7 @@ export class FloatPlayer {
             }
         });
 
-        Main.layoutManager.addTopChrome(this.actor, { affectsInputRegion: true, trackFullscreen: true });
+        Main.layoutManager.addTopChrome(this.actor, { affectsInputRegion: true, trackFullscreen: false });
         this._monId = Main.layoutManager.connect('monitors-changed', () => this._place());
     }
 
