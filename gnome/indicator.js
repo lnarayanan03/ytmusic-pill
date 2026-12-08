@@ -1101,7 +1101,7 @@ class YTMusicIndicator extends PanelMenu.Button {
     }
 
     _ambRoom() {
-        return this._canvasOn && this._config.ambient !== false && this._config.playVideo ? AMB_ROOM : 0;
+        return this._canvasOn && this._config.ambient !== false ? AMB_ROOM : 0;
     }
 
     // back to the normal pill: natural bar and pill size
@@ -1123,8 +1123,12 @@ class YTMusicIndicator extends PanelMenu.Button {
             this._cfgTimer = 0;
             const c = readConfig(this._settings);
             if (JSON.stringify(c) === JSON.stringify(this._config)) return GLib.SOURCE_REMOVE;
+            // a size / style change re-grows the bar at its new height (the
+            // video switch alone does not: the cover takes over smoothly)
+            const others = o => JSON.stringify({ ...o, playVideo: null });
+            const resize = others(c) !== others(this._config);
             this._config = c;
-            if (this._panelGrown) this._growPanel(false);
+            if (resize && this._panelGrown) this._growPanel(false);
             this._configChanged();
             return GLib.SOURCE_REMOVE;
         });
@@ -1146,7 +1150,12 @@ class YTMusicIndicator extends PanelMenu.Button {
         const vidWanted = this._config.playVideo;
         if (vidWanted !== this._vidWanted) {
             this._vidWanted = vidWanted;
+            this._coverWaitAt = 0;
+            this._coverOutUntil = 0;
             if (!vidWanted) {
+                // the video gives way to the cover first, then the pill shrinks
+                if (this._canvasShown && this._pillVideo?._art)
+                    this._coverOutUntil = GLib.get_monotonic_time() + 700000;
                 this._video.pause();
                 if (this._hold?.video) this._releaseHold();
             } else if (this._song) {
@@ -1311,6 +1320,8 @@ class YTMusicIndicator extends PanelMenu.Button {
 
     _canvasKeep(vid, now) {
         const st = this._player?.playbackStatus;
+        // video switched off: the cover stands in for a moment, then the pill shrinks
+        if (!this._config.playVideo && now < (this._coverOutUntil ?? 0) && this._song) return true;
         if (!this._config.playVideo || !this._song || (this._podcast && !this._isYT()) ||
             (st !== 'Playing' && st !== 'Paused')) {
             this._canvasSeenAt = 0;
@@ -1323,9 +1334,13 @@ class YTMusicIndicator extends PanelMenu.Button {
             if (now - this._pausedAt > 700000) { this._canvasSeenAt = 0; return false; }
         } else this._pausedAt = 0;
         if (vid) { this._canvasSeenAt = now; return true; }
-        if (!this._canvasSeenAt) return false;
         if (this._video.videoReadiness(songKey(this._song.title, this._song.artist)) === 'none') return false;
-        return now - this._canvasSeenAt < (VIDEO_HOLD_S + 8) * 1e6;
+        if (this._canvasSeenAt) return now - this._canvasSeenAt < (VIDEO_HOLD_S + 8) * 1e6;
+        // the video is on its way (switched on, or a new song): the pill grows
+        // at once and the song's cover holds the place until the video plays
+        if (!this._pillVideo?._art) return false;
+        if (!this._coverWaitAt) this._coverWaitAt = now;
+        return now - this._coverWaitAt < (VIDEO_HOLD_S + 8) * 1e6;
     }
 
     // The video pill's measures at pill height ph (no side effects): the
@@ -2200,6 +2215,7 @@ class YTMusicIndicator extends PanelMenu.Button {
             this._song = { title: meta.title ?? '', artist: meta.artist ?? '', album: meta.album ?? '' };
             this._bands.reset();
             this._hold = null;
+            this._coverWaitAt = 0;
             this._podcast = isPodcast(meta);
             this._posEst = 0; this._lastPos = -1; this._posA = undefined;
             this._video.newSong();          // drop the last song's picture
