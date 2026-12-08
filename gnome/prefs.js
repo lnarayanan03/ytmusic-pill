@@ -1,12 +1,20 @@
 'use strict';
 
+// Settings window: three pages, each about one thing.
+//   Video       - the song's video: on/off, where it plays, its size and look
+//   Visualiser  - the bars, the beat effects (glow, shake, size), sound source
+//   Panel       - what the pill shows in the top bar
+
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
+const PLACES = [['pill', 'In the top bar'], ['float', 'In a floating window']];
 const SIZES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['huge', 'Huge (as big as fits before the clock)']];
 const YT_SIZES = [['same', 'Same as songs'], ['large', 'Large'], ['bigger', 'Bigger'], ['max', 'Biggest']];
 const TAILS = [['glow', 'Soft colour glow'], ['reflection', 'Blurred reflection']];
+const VIZ = [['full', 'Full (bars across the whole pill)'], ['compact', 'Compact (small bars at the left)'], ['off', 'Off']];
+const STRENGTHS = [['soft', 'Soft'], ['medium', 'Medium'], ['strong', 'Strong']];
 const POSITIONS = [['left', 'Left (next to the clock)'], ['right', 'Right']];
 
 // A combo row kept in step with a string setting (both ways).
@@ -32,61 +40,139 @@ function switchRow(settings, key, title, subtitle) {
     return row;
 }
 
+// a group shown only while a string setting has one of the given values
+function showWhen(settings, key, values, ...widgets) {
+    const sync = () => {
+        const on = values.includes(settings.get_string(key));
+        for (const w of widgets) w.visible = on;
+    };
+    sync();
+    const id = settings.connect(`changed::${key}`, sync);
+    widgets[0].connect('destroy', () => settings.disconnect(id));
+}
+
 export default class YTMusicPillPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
-        window.set_default_size(620, 640);
+        window.set_default_size(640, 720);
+        window.search_enabled = false;
 
-        // ---------------- Video ----------------
+        // ================= Video =================
         const videoPage = new Adw.PreferencesPage({ title: 'Video', icon_name: 'video-display-symbolic' });
         window.add(videoPage);
 
-        const videoGroup = new Adw.PreferencesGroup({
+        const main = new Adw.PreferencesGroup({
             title: 'Song video',
-            description: 'While a song (or a youtube.com video) plays, the pill becomes its video and the top bar grows taller to fit it. Livestreams play at their live point.',
+            description: 'The video of the song that is playing (YouTube Music, YouTube, Spotify or any other player). '
+                + 'For songs without their own video, it is found on YouTube by the song\'s name and artist.',
         });
-        videoPage.add(videoGroup);
-        const playRow = switchRow(settings, 'play-video', 'Play the video in the pill',
-            'Off = always the small music pill. Also in quick settings ("Song video").');
-        videoGroup.add(playRow);
-        const sizeRow = comboRow(settings, 'video-size', 'Video size (songs)',
-            'How much taller the top bar gets while a song\'s video plays', SIZES);
-        videoGroup.add(sizeRow);
-        const ytRow = comboRow(settings, 'yt-size', 'Video size (youtube.com)',
-            'How much taller the top bar gets while a youtube.com video plays (windows move down, nothing is covered)', YT_SIZES);
-        videoGroup.add(ytRow);
+        videoPage.add(main);
+        main.add(switchRow(settings, 'play-video', 'Show the video',
+            'Off = the plain music pill. Also in quick settings ("Song video").'));
+        const placeRow = comboRow(settings, 'video-place', 'Where it plays',
+            'In the top bar: the pill becomes the video. Floating window: the pill stays small and the video gets its own window you can move anywhere.',
+            PLACES);
+        main.add(placeRow);
+        settings.bind('play-video', placeRow, 'sensitive', 0);
 
-        const lookGroup = new Adw.PreferencesGroup({ title: 'Look' });
-        videoPage.add(lookGroup);
-        lookGroup.add(comboRow(settings, 'tail-style', 'Video extension style',
-            'How the part of the pill to the right of the video looks', TAILS));
-        lookGroup.add(switchRow(settings, 'ambient', 'Ambient light',
-            'A soft glow in the video\'s colours around the pill while the video plays'));
+        // --- in the top bar
+        const barGroup = new Adw.PreferencesGroup({ title: 'In the top bar' });
+        videoPage.add(barGroup);
+        barGroup.add(comboRow(settings, 'video-size', 'Size for songs',
+            'How much taller the top bar gets while a song\'s video plays', SIZES));
+        barGroup.add(comboRow(settings, 'yt-size', 'Size for youtube.com',
+            'Windows move down, nothing is covered', YT_SIZES));
+        barGroup.add(comboRow(settings, 'tail-style', 'Beside the video',
+            'How the part of the pill right of the video looks', TAILS));
+        barGroup.add(switchRow(settings, 'ambient', 'Ambient light',
+            'A soft glow in the video\'s colours around the pill'));
+        settings.bind('play-video', barGroup, 'sensitive', 0);
 
-        for (const w of [sizeRow, ytRow, lookGroup])
-            settings.bind('play-video', w, 'sensitive', 0);
+        // --- floating window
+        const floatGroup = new Adw.PreferencesGroup({
+            title: 'Floating window',
+            description: 'Drag the video to move it, drag its corner to resize. Hover for the controls; '
+                + 'click the picture to play or pause; scroll on it to change how see-through it is.',
+        });
+        videoPage.add(floatGroup);
+        const opRow = new Adw.ActionRow({ title: 'Opacity', subtitle: 'Lower = see through it to your work' });
+        const opScale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 20, 100, 5);
+        opScale.set_hexpand(true);
+        opScale.set_size_request(220, -1);
+        opScale.set_value(settings.get_int('float-opacity'));
+        opScale.set_format_value_func((_s, v) => `${Math.round(v)}%`);
+        opScale.set_draw_value(true);
+        opScale.connect('value-changed', () => {
+            const v = Math.round(opScale.get_value());
+            if (v !== settings.get_int('float-opacity')) settings.set_int('float-opacity', v);
+        });
+        const opId = settings.connect('changed::float-opacity', () => {
+            const v = settings.get_int('float-opacity');
+            if (Math.round(opScale.get_value()) !== v) opScale.set_value(v);
+        });
+        opScale.connect('destroy', () => settings.disconnect(opId));
+        opRow.add_suffix(opScale);
+        floatGroup.add(opRow);
+        const resetRow = new Adw.ActionRow({ title: 'Position and size', subtitle: 'Put it back in the bottom-right corner at its normal size' });
+        const resetBtn = new Gtk.Button({ label: 'Reset', valign: Gtk.Align.CENTER });
+        resetBtn.connect('clicked', () => {
+            for (const k of ['float-x', 'float-y', 'float-width']) settings.reset(k);
+        });
+        resetRow.add_suffix(resetBtn);
+        floatGroup.add(resetRow);
+        settings.bind('play-video', floatGroup, 'sensitive', 0);
 
-        // ---------------- Panel ----------------
+        showWhen(settings, 'video-place', ['pill'], barGroup);
+        showWhen(settings, 'video-place', ['float'], floatGroup);
+
+        // ================= Visualiser =================
+        const vizPage = new Adw.PreferencesPage({ title: 'Visualiser', icon_name: 'audio-x-generic-symbolic' });
+        window.add(vizPage);
+
+        const barsGroup = new Adw.PreferencesGroup({
+            title: 'Bars',
+            description: 'Shown in the pill when it is not playing a video. With a video, small bars sit next to the buttons.',
+        });
+        vizPage.add(barsGroup);
+        barsGroup.add(comboRow(settings, 'visualizer', 'Style', 'Full is the big one', VIZ));
+
+        const beatGroup = new Adw.PreferencesGroup({
+            title: 'Beat effects',
+            description: 'What the pill does on every bass hit. Turn on only what you like.',
+        });
+        vizPage.add(beatGroup);
+        beatGroup.add(switchRow(settings, 'beat-glow', 'Glow', 'The pill\'s edge lights up in the song\'s colour'));
+        beatGroup.add(switchRow(settings, 'beat-shake', 'Vibration', 'A light shake, a pixel or two'));
+        beatGroup.add(switchRow(settings, 'beat-pulse', 'Size pulse', 'The pill grows a little and springs back'));
+        beatGroup.add(comboRow(settings, 'beat-strength', 'Strength', 'How hard all of the above hit', STRENGTHS));
+
+        const srcGroup = new Adw.PreferencesGroup({ title: 'Sound' });
+        vizPage.add(srcGroup);
+        srcGroup.add(switchRow(settings, 'listen-system', 'Follow any app\'s sound',
+            'Needed for Spotify and other apps. Reads the sound going to your speakers or headphones (never the microphone); only levels, nothing is recorded. '
+            + 'YouTube and YouTube Music use the browser link instead.'));
+
+        // ================= Panel =================
         const panelPage = new Adw.PreferencesPage({ title: 'Panel', icon_name: 'preferences-system-symbolic' });
         window.add(panelPage);
 
-        const panelGroup = new Adw.PreferencesGroup({ title: 'Panel' });
+        const panelGroup = new Adw.PreferencesGroup({ title: 'In the pill' });
         panelPage.add(panelGroup);
-        panelGroup.add(switchRow(settings, 'show-track-label', 'Show track name in panel',
-            'Artist and title next to the pill\'s buttons'));
-        panelGroup.add(switchRow(settings, 'show-panel-controls', 'Show playback buttons in panel',
-            'Previous, play/pause and next inline'));
-        panelGroup.add(comboRow(settings, 'panel-position', 'Panel position',
-            'Applies after logging out and back in', POSITIONS));
-
-        const displayGroup = new Adw.PreferencesGroup({ title: 'Display' });
-        panelPage.add(displayGroup);
+        panelGroup.add(switchRow(settings, 'show-track-label', 'Song name',
+            'Title and artist next to the buttons'));
+        panelGroup.add(switchRow(settings, 'show-panel-controls', 'Buttons',
+            'Previous, play/pause and next'));
         const titleLenRow = new Adw.SpinRow({
-            title: 'Maximum title length',
-            subtitle: 'Characters shown in the panel before the title is cut',
+            title: 'Longest title',
+            subtitle: 'Characters shown before the title is cut',
             adjustment: new Gtk.Adjustment({ lower: 10, upper: 100, step_increment: 5 }),
         });
         settings.bind('max-title-length', titleLenRow, 'value', 0);
-        displayGroup.add(titleLenRow);
+        panelGroup.add(titleLenRow);
+
+        const placeGroup = new Adw.PreferencesGroup({ title: 'Place' });
+        panelPage.add(placeGroup);
+        placeGroup.add(comboRow(settings, 'panel-position', 'Side of the top bar',
+            'Applies after logging out and back in', POSITIONS));
     }
 }

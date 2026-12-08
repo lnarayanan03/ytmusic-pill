@@ -45,6 +45,79 @@
       <summary>Ambient light in the video's colours around the pill</summary>
     </key>
 
+    <key name="video-place" type="s">
+      <choices>
+        <choice value='pill'/>
+        <choice value='float'/>
+      </choices>
+      <default>'pill'</default>
+      <summary>Where the video plays: in the top bar pill, or in a floating window</summary>
+    </key>
+
+    <!-- Floating window -->
+    <key name="float-opacity" type="i">
+      <default>100</default>
+      <range min="20" max="100"/>
+      <summary>How solid the floating video window is (percent)</summary>
+    </key>
+
+    <key name="float-width" type="i">
+      <default>420</default>
+      <range min="200" max="4000"/>
+      <summary>Width of the floating video window (logical px)</summary>
+    </key>
+
+    <key name="float-x" type="i">
+      <default>-1</default>
+      <summary>Floating window position (x, -1 = bottom right)</summary>
+    </key>
+
+    <key name="float-y" type="i">
+      <default>-1</default>
+      <summary>Floating window position (y, -1 = bottom right)</summary>
+    </key>
+
+    <!-- Visualiser and beat -->
+    <key name="visualizer" type="s">
+      <choices>
+        <choice value='full'/>
+        <choice value='compact'/>
+        <choice value='off'/>
+      </choices>
+      <default>'full'</default>
+      <summary>Visualiser in the normal pill: full width, small bars, or none</summary>
+    </key>
+
+    <key name="beat-glow" type="b">
+      <default>true</default>
+      <summary>The pill's edge lights up on every beat</summary>
+    </key>
+
+    <key name="beat-shake" type="b">
+      <default>true</default>
+      <summary>The pill gives a light shake on every beat</summary>
+    </key>
+
+    <key name="beat-pulse" type="b">
+      <default>false</default>
+      <summary>The pill grows a little on every beat</summary>
+    </key>
+
+    <key name="beat-strength" type="s">
+      <choices>
+        <choice value='soft'/>
+        <choice value='medium'/>
+        <choice value='strong'/>
+      </choices>
+      <default>'medium'</default>
+      <summary>How hard the beat effects hit</summary>
+    </key>
+
+    <key name="listen-system" type="b">
+      <default>true</default>
+      <summary>Read the computer's own sound for the visualiser (Spotify and other apps)</summary>
+    </key>
+
     <!-- Panel -->
     <key name="show-panel-controls" type="b">
       <default>true</default>

@@ -1209,8 +1209,11 @@ class VideoView {
         }
         if (this.glow && this._gfx) this._glowUniforms(W, h);
         const sf = St.ThemeContext.get_for_stage(global.stage).scale_factor || 1;
-        const tw = Math.max(2, Math.min(1280, Math.round(w * sf)));
-        const th = Math.max(2, Math.min(720, Math.round(h * sf)));
+        // capped at 1280x720 (the player's limit), keeping the shape (a big
+        // floating window was cut to another shape and stretched back)
+        const cap = Math.min(1, 1280 / (w * sf), 720 / (h * sf));
+        const tw = Math.max(2, Math.round(w * sf * cap));
+        const th = Math.max(2, Math.round(h * sf * cap));
         this._tw = tw; this._th = th;
         if (art) {
             this._usingArt = true;
@@ -1377,8 +1380,9 @@ class VideoView {
             if (ch > bh) { ch = bh; cw = bh * A; }
             const cx = x0 + (bw - cw) / 2, cy = y0 + (bh - ch) / 2;
             const sf = St.ThemeContext.get_for_stage(global.stage).scale_factor || 1;
-            const tw = Math.max(2, Math.min(1280, Math.round(sw * sf)));
-            const th = Math.max(2, Math.min(720, Math.round(sh * sf)));
+            const cap = Math.min(1, 1280 / (sw * sf), 720 / (sh * sf));
+            const tw = Math.max(2, Math.round(sw * sf * cap));
+            const th = Math.max(2, Math.round(sh * sf * cap));
             const alpha = pix.get_has_alpha();
             if (!this._dst || this._dst.get_width() !== tw || this._dst.get_height() !== th || this._dst.get_has_alpha() !== alpha)
                 this._dst = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, alpha, 8, tw, th);

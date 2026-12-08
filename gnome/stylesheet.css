@@ -332,3 +332,92 @@
     color: #ffffff;
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
 }
+
+/* ---- full visualiser: the title stays readable over the bars ---- */
+.ytmusic-viz-full .ytmusic-panel-title,
+.ytmusic-viz-full .ytmusic-panel-artist {
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+/* ---- floating video window ---- */
+.ytmusic-float-bg {
+    background-color: #000000;
+    border-radius: 14px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+}
+
+.ytmusic-float-top {
+    padding: 14px 16px 18px 14px;
+    spacing: 6px;
+    border-radius: 14px 14px 0 0;
+    background-gradient-direction: vertical;
+    background-gradient-start: rgba(0, 0, 0, 0.62);
+    background-gradient-end: rgba(0, 0, 0, 0);
+}
+
+.ytmusic-float-bottom {
+    padding: 18px 12px 8px 10px;
+    spacing: 4px;
+    border-radius: 0 0 14px 14px;
+    background-gradient-direction: vertical;
+    background-gradient-start: rgba(0, 0, 0, 0);
+    background-gradient-end: rgba(0, 0, 0, 0.7);
+}
+
+.ytmusic-float-title {
+    color: #ffffff;
+    font-weight: bold;
+    font-size: 10.5pt;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+
+.ytmusic-float-btn {
+    color: #ffffff;
+    padding: 5px;
+    border-radius: 99px;
+    icon-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
+    transition-duration: 120ms;
+}
+
+.ytmusic-float-btn:hover {
+    background-color: rgba(255, 255, 255, 0.2);
+}
+
+.ytmusic-float-play {
+    background-color: rgba(255, 255, 255, 0.18);
+    padding: 7px;
+}
+
+.ytmusic-float-icon {
+    color: rgba(255, 255, 255, 0.8);
+    margin-right: 4px;
+}
+
+.ytmusic-float-slider {
+    width: 90px;
+    -barlevel-height: 3px;
+    -slider-handle-radius: 6px;
+    -barlevel-active-background-color: #ffffff;
+    -barlevel-background-color: rgba(255, 255, 255, 0.3);
+}
+
+.ytmusic-float-close {
+    background-color: rgba(230, 30, 40, 0.92);
+    padding: 4px;
+    margin-left: 2px;
+}
+
+.ytmusic-float-close:hover {
+    background-color: rgba(255, 50, 60, 1);
+}
+
+.ytmusic-float-grip {
+    color: rgba(255, 255, 255, 0.75);
+    padding: 4px;
+    margin-left: 6px;
+    border-radius: 6px;
+}
+
+.ytmusic-float-grip:hover {
+    background-color: rgba(255, 255, 255, 0.2);
+}

@@ -97,7 +97,7 @@ except Exception:
 Gst.init(None)
 need = {"appsrc": "base", "appsink": "base", "decodebin": "base", "playbin": "base",
         "videoconvert": "base", "videoscale": "base", "videocrop": "good", "qtdemux": "good",
-        "souphttpsrc": "good", "h264parse": "bad", "hlsdemux": "bad", "avdec_h264": "libav"}
+        "souphttpsrc": "good", "pulsesrc": "good", "spectrum": "good", "h264parse": "bad", "hlsdemux": "bad", "avdec_h264": "libav"}
 print(" ".join(sorted({p for e, p in need.items() if Gst.ElementFactory.find(e) is None})) or "OK")
 PY
 )"
