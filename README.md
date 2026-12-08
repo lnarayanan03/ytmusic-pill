@@ -5,7 +5,7 @@ While a song plays, the pill turns into the song's own video, with a soft
 glow (or a blurred reflection) carrying the picture out to the right, ambient
 light around the pill and a live visualiser.
 
-**Version 1.0.0** · GNOME Shell 45–48
+**Version 1.0.1** · GNOME Shell 45–48
 
 ## Features
 
