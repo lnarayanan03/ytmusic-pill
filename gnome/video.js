@@ -519,8 +519,9 @@ export class VideoFeed {
             try {
                 const py = GLib.find_program_in_path('python3');
                 if (!py) return;
-                const proc = Gio.Subprocess.new([py, '-I', HELPER, '--out', dir,
-                    '--title', title ?? '', '--artist', artist ?? ''],
+                // --name=value: a title or id may start with '-' (read as an option otherwise)
+                const proc = Gio.Subprocess.new([py, '-I', HELPER, `--out=${dir}`,
+                    `--title=${title ?? ''}`, `--artist=${artist ?? ''}`],
                 Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
                 pre.proc = proc;
                 const timer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, LOOKUP_TIMEOUT_S, () => {
@@ -702,8 +703,9 @@ export class VideoFeed {
     async _fetchInfo(key, dir, title, artist, vid) {
         const py = GLib.find_program_in_path('python3');
         if (!py) { this._infoDone(key, null); return; }
-        const argv = [py, '-I', HELPER, '--out', dir, '--title', title ?? '', '--artist', artist ?? ''];
-        if (vid) argv.push('--vid', vid);
+        // --name=value: a title or video id may start with '-' (e.g. -bnfM40qz1g)
+        const argv = [py, '-I', HELPER, `--out=${dir}`, `--title=${title ?? ''}`, `--artist=${artist ?? ''}`];
+        if (vid) argv.push(`--vid=${vid}`);
         const len = this.lenHint?.(key) ?? 0;
         if (len > 0) argv.push('--length', String(Math.round(len)));
         const proc = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
@@ -773,19 +775,23 @@ export class VideoFeed {
 
     _show(pix) {
         this.pixbuf = pix;
-        // Letterbox bars: looked for until two looks in a row agree, then
-        // kept for the whole song. A trim that kept being measured again
-        // changed with every dark scene, and the picture slid up and down.
+        // Letterbox bars: real bars are in every frame, a dark scene only in
+        // some. So looks are taken spread over the first seconds and the
+        // SMALLEST bars win; decided once, then kept for the song (a trim
+        // measured again and again slid the picture up and down; two looks
+        // close together in a dark intro zoomed the whole song).
         const sz = pix.get_width() * 10000 + pix.get_height();
-        if (sz !== this._trimSz) { this._trimSz = sz; this._trimLock = false; this._trimLast = null; this._trimN = 0; this.trim = [0, 0, pix.get_width(), pix.get_height()]; }
-        if (!this._trimLock && ++this._trimN >= 8) {
+        if (sz !== this._trimSz) { this._trimSz = sz; this._trimLock = false; this._trimLooks = []; this._trimN = 0; this.trim = [0, 0, pix.get_width(), pix.get_height()]; }
+        if (!this._trimLock && ++this._trimN >= 40) {
             this._trimN = 0;
             const t = barTrim(pix);
-            if (t && this._trimLast && t.every((v, i) => Math.abs(v - this._trimLast[i]) <= 2)) {
-                this.trim = t;
+            if (t) this._trimLooks.push(t);
+            if (this._trimLooks.length >= 4) {
+                const L = this._trimLooks;
+                const tx = Math.min(...L.map(v => v[0])), ty = Math.min(...L.map(v => v[1]));
+                this.trim = [tx, ty, pix.get_width() - tx, pix.get_height() - ty];
                 this._trimLock = true;
             }
-            this._trimLast = t;
         }
         this.serial++;
     }
@@ -934,7 +940,7 @@ function barTrim(pix) {
         const px = small.get_pixels();
         const dark = (x, y) => {
             const o = y * rs + x * n;
-            return Math.max(px[o], px[o + 1], px[o + 2]) < 28;
+            return Math.max(px[o], px[o + 1], px[o + 2]) < 22;
         };
         const rowDark = y => { for (let x = 1; x < SW - 1; x++) if (!dark(x, y)) return false; return true; };
         const colDark = x => { for (let y = 1; y < SH - 1; y++) if (!dark(x, y)) return false; return true; };
@@ -969,7 +975,7 @@ class Stream {
             const py = GLib.file_test('/usr/bin/python3', GLib.FileTest.IS_EXECUTABLE)
                 ? '/usr/bin/python3' : GLib.find_program_in_path('python3');
             this.size = [width, height];
-            this._proc = Gio.Subprocess.new([py, '-I', PLAYER, '--vid', vid, '--width', String(width), '--height', String(height)],
+            this._proc = Gio.Subprocess.new([py, '-I', PLAYER, `--vid=${vid}`, '--width', String(width), '--height', String(height)],
                 Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
         } catch (e) {
             this._die(`cannot start the player: ${e.message}`);

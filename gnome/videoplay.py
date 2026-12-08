@@ -545,6 +545,12 @@ SINK = ("videocrop name=crop ! videoscale method=lanczos sharpen=0.0 sharpness=0
         "appsink name=sink sync=false max-buffers=4 drop=false emit-signals=false")
 
 
+# letterbox check: frames (~1.5, 5, 10, 16, 25, 40, 50 s at 24 fps) looked at
+# until BAR_NEED of them were not fade-to-black; the smallest look wins
+BAR_LOOKS = (36, 120, 240, 400, 600, 960, 1200)
+BAR_NEED = 4
+
+
 def size_caps(w, h):
     return f"video/x-raw,format=RGB,width={w},pixel-aspect-ratio=1/1" + (f",height={h}" if h else "")
 
@@ -886,38 +892,40 @@ class Player:
     def _check_bars(self, data, w, h, stride):
         """Near-black rows at top and bottom of the frame put out = letterbox
         bars still in it: cut them off at the source (the thinner side wins,
-        so a dark scene is not cut lopsided; bars only ever grow)."""
-        if not self.src or h < 8:
+        so a dark scene is not cut lopsided).
+
+        Real bars are there in every frame; a dark scene only sometimes. So
+        the bars are looked for at several moments spread over the first
+        ~15 s (BAR_LOOKS) and only the SMALLEST look counts. Two looks a
+        second apart in a dark intro used to agree on "bars", and the picture
+        stayed zoomed for the whole song. Decided once, then kept (no jumps)."""
+        if not self.src or h < 8 or self.bars_fixed:
             return
-        step = max(1, w // 24)
+        step = max(1, w // 48)
 
         def dark(y):
             row = data[y * stride:y * stride + w * 3]
             px = row[0::3 * step], row[1::3 * step], row[2::3 * step]
             n = len(px[0])
-            return n and max(max(px[0]), max(px[1]), max(px[2])) < 28
+            return n and max(max(px[0]), max(px[1]), max(px[2])) < 22
         top = 0
         while top < h // 3 and dark(top):
             top += 1
         bot = 0
         while bot < h // 3 and dark(h - 1 - bot):
             bot += 1
-        rows = min(top, bot)
-        # a black (or nearly black) frame says nothing about bars: a fade or
-        # a dark intro used to be taken for huge bars and zoomed the picture
+        # a black (or nearly black) frame says nothing about bars: skip it
         if top >= h // 3 or bot >= h // 3:
             return
+        rows = min(top, bot)
         if rows < max(2, h * 0.03):
             rows = 0
-        # only two looks in a row that agree count, and only once: the
-        # picture is cut one way for the whole song, so it never jumps
-        prev, self.bar_seen = getattr(self, "bar_seen", None), rows
-        if prev is None or self.bars_fixed:
-            return
-        rows = min(prev, rows)
-        if abs(prev - self.bar_seen) > max(2, h * 0.02):
+        looks = self.__dict__.setdefault("bar_looks", [])
+        looks.append(rows)
+        if len(looks) < BAR_NEED:
             return
         self.bars_fixed = True
+        rows = min(looks)
         kept = self.cut[1] if hasattr(self, "cut") else self.src[1]
         add = int(rows * kept / h)
         if add > 0:
@@ -937,7 +945,7 @@ class Player:
             stride = len(data) // h if h else w * 3       # GStreamer pads rows to 4 bytes
             emit(b"YTVF", struct.pack("<IIII", w, h, int(pts * 1000), stride) + bytes(data[:stride * h]))
             self.sent += 1
-            if self.sent in (12, 30, 60, 120, 240) and not self.bars_fixed:
+            if self.sent in BAR_LOOKS and not self.bars_fixed:
                 self._check_bars(data, w, h, stride)
         finally:
             buf.unmap(info)
