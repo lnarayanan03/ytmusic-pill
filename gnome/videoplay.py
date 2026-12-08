@@ -545,9 +545,12 @@ SINK = ("videocrop name=crop ! videoscale method=lanczos sharpen=0.0 sharpness=0
         "appsink name=sink sync=false max-buffers=4 drop=false emit-signals=false")
 
 
-# letterbox check: frames (~1.5, 5, 10, 16, 25, 40, 50 s at 24 fps) looked at
-# until BAR_NEED of them were not fade-to-black; the smallest look wins
-BAR_LOOKS = (36, 120, 240, 400, 600, 960, 1200)
+# letterbox check: a look every BAR_EVERY frames (~2 s at 24 fps) from
+# BAR_FIRST on, until BAR_NEED looks counted (dark / logo frames are skipped,
+# not counted) or BAR_LAST is reached; the smallest look wins
+BAR_FIRST = 36
+BAR_EVERY = 48
+BAR_LAST = 2880
 BAR_NEED = 4
 
 
@@ -896,7 +899,7 @@ class Player:
 
         Real bars are there in every frame; a dark scene only sometimes. So
         the bars are looked for at several moments spread over the first
-        ~15 s (BAR_LOOKS) and only the SMALLEST look counts. Two looks a
+        ~2 min (a look every BAR_EVERY frames) and only the SMALLEST look counts. Two looks a
         second apart in a dark intro used to agree on "bars", and the picture
         stayed zoomed for the whole song. Decided once, then kept (no jumps)."""
         if not self.src or h < 8 or self.bars_fixed:
@@ -925,16 +928,21 @@ class Player:
             # the width; a logo on a black screen lights only the middle. A row
             # next to the "bar" that is not lit across most of the width says
             # nothing: skip this look
+            # (looked at a few rows inside the picture: the first row after a
+            # bar is a soft, half-dark edge from the video's compression)
+            inset = max(2, h // 40)
+
             def lit(y):
                 row = data[y * stride:y * stride + w * 3]
                 n = len(row[0::3 * step])
                 on = sum(1 for i in range(0, w * 3, 3 * step) if max(row[i], row[i + 1], row[i + 2]) >= 22)
-                return n and on >= 0.6 * n
-            if not (lit(top) and lit(h - 1 - bot)):
+                return n and on >= 0.45 * n
+            # one lit side is enough (a night sky above, a lit street below)
+            if not (lit(min(h - 1, top + inset)) or lit(max(0, h - 1 - bot - inset))):
                 return
         looks = self.__dict__.setdefault("bar_looks", [])
         looks.append(rows)
-        if len(looks) < BAR_NEED:
+        if len(looks) < BAR_NEED and not (self.sent + BAR_EVERY > BAR_LAST and len(looks) >= 2):
             return
         self.bars_fixed = True
         rows = min(looks)
@@ -957,7 +965,8 @@ class Player:
             stride = len(data) // h if h else w * 3       # GStreamer pads rows to 4 bytes
             emit(b"YTVF", struct.pack("<IIII", w, h, int(pts * 1000), stride) + bytes(data[:stride * h]))
             self.sent += 1
-            if self.sent in BAR_LOOKS and not self.bars_fixed:
+            if (not self.bars_fixed and BAR_FIRST <= self.sent <= BAR_LAST
+                    and (self.sent - BAR_FIRST) % BAR_EVERY == 0):
                 self._check_bars(data, w, h, stride)
         finally:
             buf.unmap(info)

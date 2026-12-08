@@ -953,10 +953,12 @@ function barTrim(pix) {
         if (Math.min(t, b) >= capY || Math.min(l, r) >= capX) return null;
         // a real bar ends where the picture starts, and the picture fills the
         // width (or height); a logo on a black screen lights only the middle
-        const rowLit = y => { let on = 0; for (let x = 1; x < SW - 1; x++) if (!dark(x, y)) on++; return on >= 0.6 * (SW - 2); };
-        const colLit = x => { let on = 0; for (let y = 1; y < SH - 1; y++) if (!dark(x, y)) on++; return on >= 0.6 * (SH - 2); };
-        if (Math.min(t, b) > 0 && !(rowLit(t) && rowLit(SH - 1 - b))) return null;
-        if (Math.min(l, r) > 0 && !(colLit(l) && colLit(SW - 1 - r))) return null;
+        // (one step inside the picture: the first row after a bar is a soft,
+        // half-dark edge)
+        const rowLit = y => { let on = 0; for (let x = 1; x < SW - 1; x++) if (!dark(x, y)) on++; return on >= 0.45 * (SW - 2); };
+        const colLit = x => { let on = 0; for (let y = 1; y < SH - 1; y++) if (!dark(x, y)) on++; return on >= 0.45 * (SH - 2); };
+        if (Math.min(t, b) > 0 && !(rowLit(Math.min(SH - 1, t + 1)) || rowLit(Math.max(0, SH - 2 - b)))) return null;
+        if (Math.min(l, r) > 0 && !(colLit(Math.min(SW - 1, l + 1)) || colLit(Math.max(0, SW - 2 - r)))) return null;
         const ty = Math.round(Math.min(t, b) * H / SH), tx = Math.round(Math.min(l, r) * W / SW);
         return [tx, ty, W - tx, H - ty];
     } catch (_e) {
