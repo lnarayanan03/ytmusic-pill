@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.ytmusic-pill"
+          path="/org/gnome/shell/extensions/ytmusic-pill/">
+
+    <!-- Video -->
+    <key name="play-video" type="b">
+      <default>true</default>
+      <summary>Play the song's video in the pill</summary>
+    </key>
+
+    <key name="video-size" type="s">
+      <choices>
+        <choice value='small'/>
+        <choice value='medium'/>
+        <choice value='large'/>
+        <choice value='huge'/>
+      </choices>
+      <default>'medium'</default>
+      <summary>How much taller the top bar grows while a song's video plays</summary>
+    </key>
+
+    <key name="yt-size" type="s">
+      <choices>
+        <choice value='same'/>
+        <choice value='large'/>
+        <choice value='bigger'/>
+        <choice value='max'/>
+      </choices>
+      <default>'large'</default>
+      <summary>How much taller the top bar grows while a youtube.com video plays</summary>
+    </key>
+
+    <key name="tail-style" type="s">
+      <choices>
+        <choice value='glow'/>
+        <choice value='reflection'/>
+      </choices>
+      <default>'glow'</default>
+      <summary>Look of the pill to the right of the video</summary>
+    </key>
+
+    <key name="ambient" type="b">
+      <default>true</default>
+      <summary>Ambient light in the video's colours around the pill</summary>
+    </key>
+
+    <!-- Panel -->
+    <key name="show-panel-controls" type="b">
+      <default>true</default>
+      <summary>Show prev/play/next buttons in the panel</summary>
+    </key>
+
+    <key name="show-track-label" type="b">
+      <default>true</default>
+      <summary>Show the track name in the panel</summary>
+    </key>
+
+    <key name="max-title-length" type="i">
+      <default>60</default>
+      <range min="10" max="100"/>
+      <summary>Maximum characters shown for the track title in the panel</summary>
+    </key>
+
+    <key name="panel-position" type="s">
+      <choices>
+        <choice value='left'/>
+        <choice value='right'/>
+      </choices>
+      <default>'left'</default>
+      <summary>Side of the panel the pill sits on (left = next to the clock)</summary>
+    </key>
+
+  </schema>
+</schemalist>

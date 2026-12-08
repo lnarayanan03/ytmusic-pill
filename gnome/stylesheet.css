@@ -1,0 +1,334 @@
+/* ============================================================
+   YT Music Pill — stylesheet
+   ============================================================ */
+
+/* ---- Panel ---- */
+.ytmusic-indicator {
+    -natural-hpadding: 6px;
+    -minimum-hpadding: 4px;
+}
+
+.ytmusic-pill {
+    border-radius: 10px;
+}
+
+/* the top bar's own hover / pressed highlight is a full capsule around the
+   whole button, which does not follow the pill's corners: switch it off here,
+   the pill draws its own glow on its own shape (indicator.js _paintLights) */
+#panel .panel-button.ytmusic-indicator,
+#panel .panel-button.ytmusic-indicator:hover,
+#panel .panel-button.ytmusic-indicator:focus,
+#panel .panel-button.ytmusic-indicator:active,
+#panel .panel-button.ytmusic-indicator:checked,
+#panel .panel-button.ytmusic-indicator:active:hover,
+#panel .panel-button.ytmusic-indicator:checked:hover {
+    box-shadow: none;
+    background-color: transparent;
+}
+
+/* while the pill makes the bar tall (indicator.js _growPanel): every top-bar
+   button (other extensions, quick settings, clock, activities) gets a rounded
+   rectangle instead of GNOME's capsule, which becomes a circle or a tall oval */
+#panel.ytmusic-tall-bar .panel-button,
+#panel.ytmusic-tall-bar .panel-button.clock-display .clock,
+#panel.ytmusic-tall-bar .panel-button.screen-recording-indicator,
+#panel.ytmusic-tall-bar .panel-button.screen-sharing-indicator {
+    border-radius: 16px;
+}
+
+/* the pill's background and edge lights are drawn in indicator.js (Cairo) */
+.ytmusic-pill-content {
+    spacing: 9px;
+    padding: 2px 4px 2px 6px;
+}
+
+.ytmusic-panel-eq {
+    spacing: 2px;
+    padding: 0 1px;
+}
+
+.ytmusic-panel-eq .ytmusic-eq-bar {
+    width: 3px;
+    box-shadow: 0 0 4px rgba(255, 255, 255, 0.25);
+    border-radius: 2px;
+}
+
+.ytmusic-card-eq .ytmusic-eq-bar {
+    width: 6px;
+    border-radius: 3px 3px 1px 1px;
+}
+
+.ytmusic-eq-bar {
+    background-color: #ff3040;
+}
+
+.ytmusic-panel-art {
+    border-radius: 5px;
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.ytmusic-art-placeholder {
+    color: rgba(255, 255, 255, 0.5);
+}
+
+.ytmusic-panel-title {
+    font-weight: 800;
+    color: #ffffff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+.ytmusic-panel-artist {
+    color: rgba(255, 255, 255, 0.62);
+}
+
+.ytmusic-panel-controls {
+    spacing: 2px;
+}
+
+.ytmusic-panel-btn {
+    border-radius: 7px;
+    padding: 4px;
+    color: rgba(255, 255, 255, 0.85);
+    transition-duration: 120ms;
+}
+
+.ytmusic-panel-btn:hover {
+    background-color: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+}
+
+.ytmusic-panel-btn:active {
+    background-color: rgba(255, 255, 255, 0.28);
+}
+
+.ytmusic-panel-play {
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.ytmusic-panel-progress {
+    height: 3px;
+    margin: 1px 16px 0 16px;
+    border-radius: 1px;
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+/* ---- Popup card ---- */
+.ytmusic-menu {
+    padding: 0;
+}
+
+.ytmusic-card-item {
+    padding: 0;
+    margin: 0;
+    spacing: 0;
+}
+
+/* the card flows straight into the video below it */
+.ytmusic-card.ytmusic-card-joined {
+    border-radius: 14px 14px 0 0;
+}
+
+.ytmusic-card-item:hover,
+.ytmusic-card-item:focus {
+    background-color: transparent;
+}
+
+.ytmusic-card {
+    padding: 16px 18px 14px 18px;
+    min-width: 380px;
+    border-radius: 14px;
+    spacing: 6px;
+}
+
+.ytmusic-card-top {
+    spacing: 14px;
+    margin-bottom: 6px;
+}
+
+.ytmusic-card-art {
+    border-radius: 10px;
+    background-color: rgba(255, 255, 255, 0.08);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+}
+
+.ytmusic-card-info {
+    spacing: 2px;
+}
+
+.ytmusic-card-status {
+    font-size: 9px;
+    font-weight: bold;
+    letter-spacing: 2px;
+}
+
+.ytmusic-card-title {
+    font-size: 16px;
+    font-weight: 800;
+    color: #ffffff;
+}
+
+.ytmusic-card-artist {
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.78);
+}
+
+.ytmusic-card-album {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.5);
+}
+
+.ytmusic-card-eq {
+    spacing: 4px;
+    height: 44px;
+    margin: 4px 0 6px 0;
+}
+
+.ytmusic-seek {
+    height: 22px;
+    -barlevel-height: 5px;
+    -slider-handle-radius: 7px;
+    -barlevel-background-color: rgba(255, 255, 255, 0.18);
+    -barlevel-border-width: 0;
+    -barlevel-active-border-width: 0;
+    margin: 0 2px;
+}
+
+.ytmusic-progress-fill {
+    border-radius: 3px;
+    background-color: #ff3040;
+}
+
+.ytmusic-time-row {
+    margin-top: 2px;
+}
+
+.ytmusic-time-label {
+    font-size: 11px;
+    font-feature-settings: "tnum";
+    color: rgba(255, 255, 255, 0.6);
+}
+
+.ytmusic-controls {
+    spacing: 22px;
+    padding: 4px 0 2px 0;
+}
+
+.ytmusic-control-btn {
+    border-radius: 12px;
+    padding: 10px;
+    color: rgba(255, 255, 255, 0.9);
+    transition-duration: 120ms;
+}
+
+.ytmusic-control-btn:hover {
+    background-color: rgba(255, 255, 255, 0.14);
+}
+
+.ytmusic-control-btn:active {
+    background-color: rgba(255, 255, 255, 0.26);
+}
+
+.ytmusic-play-btn {
+    border-radius: 16px;
+    padding: 14px;
+    color: #ffffff;
+    background-color: #ff3040;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45);
+    transition-duration: 120ms;
+}
+
+.ytmusic-play-btn:hover {
+    color: #ffffff;
+    border: 2px solid rgba(255, 255, 255, 0.35);
+    padding: 12px;
+}
+
+.ytmusic-play-btn:active {
+    border: 2px solid rgba(255, 255, 255, 0.6);
+    padding: 12px;
+}
+
+.ytmusic-volume-row {
+    spacing: 10px;
+    margin-top: 6px;
+}
+
+.ytmusic-volume-icon {
+    color: rgba(255, 255, 255, 0.7);
+}
+
+/* the video shown big under the card when the pill is clicked */
+.ytmusic-popup-stage {
+    margin: 0;
+    padding: 0;
+}
+
+/* the song's video fills the pill: text and buttons get a shadow so they
+   stay readable over any picture */
+.ytmusic-canvas .ytmusic-panel-title,
+.ytmusic-canvas .ytmusic-panel-artist {
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+}
+
+.ytmusic-canvas .ytmusic-panel-btn {
+    color: #ffffff;
+    icon-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+
+/* ---- the pill as the video (indicator.js _layoutCanvas) ----
+   title rolling along the bottom of the picture, buttons beside it,
+   over the shade the video shader draws there */
+.ytmusic-canvas-title {
+    color: #ffffff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+.ytmusic-canvas-artist {
+    color: rgba(255, 255, 255, 0.72);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+
+.ytmusic-canvas-btn {
+    color: #ffffff;
+    border-radius: 8px;
+    icon-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
+    transition-duration: 120ms;
+}
+
+.ytmusic-canvas-btn:hover {
+    background-color: rgba(255, 255, 255, 0.18);
+}
+
+.ytmusic-canvas-play {
+    background-color: rgba(255, 255, 255, 0.16);
+}
+
+.ytmusic-canvas-play:hover {
+    background-color: rgba(255, 255, 255, 0.3);
+}
+
+/* youtube.com in the pill: YouTube's own dark look, not the music player's */
+.ytmusic-canvas-yt .ytmusic-canvas-play {
+    background-color: rgba(255, 255, 255, 0.1);
+}
+.ytmusic-canvas-yt .ytmusic-canvas-artist {
+    color: #aaaaaa;
+}
+
+/* youtube.com: controls on the video while the mouse is on it */
+.ytmusic-yt-play {
+    background-color: rgba(0, 0, 0, 0.35);
+}
+.ytmusic-yt-play:hover {
+    background-color: rgba(255, 255, 255, 0.22);
+}
+.ytmusic-yt-time {
+    color: #ffffff;
+    font-weight: 500;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+
+.ytmusic-yt-title {
+    color: #ffffff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}

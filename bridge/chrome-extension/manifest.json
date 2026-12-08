@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "YT Music Pill Beat Link",
+  "version": "1.0.0",
+  "description": "Sends the beat (numbers, never audio) and small frames of the playing video from YouTube Music or YouTube to the YT Music pill in the GNOME top bar.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqkYJa5Ir/PQ7UC57qCkghmX54DEO20dRar7zlQoRRd4UJN0zKHxkJegEGdMZW4pfRace573p0RyjwFUj9wJ66Ce8C4LKyx/78vorBUqfTcaB2Hr3yXxBGxZ7e1F15Mo+yTNdLVrZ6ALXowhYrZ/Yw/BJneHlMKNgBBn9V2nyyAyZQrGosuBgwaPswnFjv1Amu9YtBvG5FnR6FOPygUnrsEBL+vMDXe+t1ZEt/oinqVQml7dcQgQXVHgcUZrecY8t4RXff4hWA0RdNw2ZxOMb7C/FUcc/o2fglUIP5bT8DM8VnlCUwrmjsOQ69RdP4wAGrJS0PEBabehvyyZKsn+7dQIDAQAB",
+  "permissions": [
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://music.youtube.com/*",
+        "https://www.youtube.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}

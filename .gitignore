@@ -1,0 +1,6 @@
+schemas/gschemas.compiled
+__pycache__/
+*.pyc
+*.pem
+*.bak*
+.DS_Store
