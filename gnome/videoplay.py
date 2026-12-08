@@ -920,6 +920,18 @@ class Player:
         rows = min(top, bot)
         if rows < max(2, h * 0.03):
             rows = 0
+        else:
+            # a real bar ends where the picture starts, and the picture fills
+            # the width; a logo on a black screen lights only the middle. A row
+            # next to the "bar" that is not lit across most of the width says
+            # nothing: skip this look
+            def lit(y):
+                row = data[y * stride:y * stride + w * 3]
+                n = len(row[0::3 * step])
+                on = sum(1 for i in range(0, w * 3, 3 * step) if max(row[i], row[i + 1], row[i + 2]) >= 22)
+                return n and on >= 0.6 * n
+            if not (lit(top) and lit(h - 1 - bot)):
+                return
         looks = self.__dict__.setdefault("bar_looks", [])
         looks.append(rows)
         if len(looks) < BAR_NEED:
