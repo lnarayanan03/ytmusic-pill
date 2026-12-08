@@ -17,8 +17,8 @@ const MIN_W = 220;
 const MARGIN = 24;
 const EDGE = 14;        // how close to the border a press resizes instead of moves
 const CORNER = 28;      // corners get a bigger zone: easy to find
-const TR_EDGE = 8;      // top-right corner: only a thin strip, the red cross is there
-const CLOSE_GAP = 6;    // no resizing this close to the red cross
+const TR_EDGE = 8;      // a corner with a button or the slider in it: only a thin outer strip
+const CLOSE_GAP = 6;    // no resizing this close to any button or the see-through slider
 
 // resize cursor per border (GNOME 46 names, newer ones as fallback)
 function edgeCursor(ex, ey) {
@@ -89,13 +89,16 @@ export class FloatPlayer {
         close.accessible_name = 'Turn the video off';
         top.add_child(close);
         this._ui.add_child(top);
+        this._controls = [dock, close];
         this._ui.add_child(new St.Widget({ y_expand: true }));
 
         const bottom = new St.BoxLayout({ style_class: 'ytmusic-float-bottom', x_expand: true });
-        bottom.add_child(iconButton('media-skip-backward-symbolic', 14, '', () => this._ctl.previous?.()));
+        const prev = iconButton('media-skip-backward-symbolic', 14, '', () => this._ctl.previous?.());
+        bottom.add_child(prev);
         this._play = iconButton('media-playback-pause-symbolic', 16, 'ytmusic-float-play', () => this._ctl.playPause?.());
         bottom.add_child(this._play);
-        bottom.add_child(iconButton('media-skip-forward-symbolic', 14, '', () => this._ctl.next?.()));
+        const next = iconButton('media-skip-forward-symbolic', 14, '', () => this._ctl.next?.());
+        bottom.add_child(next);
         bottom.add_child(new St.Widget({ x_expand: true }));
         bottom.add_child(new St.Icon({
             icon_name: 'display-brightness-symbolic', icon_size: 13, style_class: 'ytmusic-float-icon',
@@ -109,6 +112,7 @@ export class FloatPlayer {
             if (pct !== this._opacitySetting()) this._settings.set_int('float-opacity', pct);
         });
         bottom.add_child(this._slider);
+        this._controls.push(prev, this._play, next, this._slider);
         this._ui.add_child(bottom);
         this.actor.add_child(this._ui);
 
@@ -192,20 +196,36 @@ export class FloatPlayer {
         if (!ok) return [0, 0];
         const sf = St.ThemeContext.get_for_stage(global.stage).scale_factor || 1;
         const e = EDGE * sf, w = this.actor.width, h = this.actor.height;
-        // around the red cross: never a resize, so the two are not confused
-        if (this._ui.opacity > 0 && this._close) {
-            const [ok2, bx, by] = this._close.transform_stage_point(px, py);
-            const g = CLOSE_GAP * sf;
-            if (ok2 && bx > -g && by > -g && bx < this._close.width + g && by < this._close.height + g)
-                return [0, 0];
+        const ui = this._ui.opacity > 0;
+        // around any button or the slider: never a resize, so a click or an
+        // opacity drag is never taken for a resize (and the other way round)
+        const g = CLOSE_GAP * sf;
+        const boxes = [];
+        if (ui) {
+            for (const a of this._controls) {
+                if (!a.visible) continue;
+                const [ok2, bx, by] = a.transform_stage_point(px, py);
+                if (ok2 && bx > -g && by > -g && bx < a.width + g && by < a.height + g)
+                    return [0, 0];
+                const [ax, ay] = a.get_transformed_position();
+                const [, x0, y0] = this.actor.transform_stage_point(ax, ay);
+                boxes.push([x0, y0, x0 + a.width, y0 + a.height]);
+            }
         }
         const c = CORNER * sf;
         const cx = lx < c ? -1 : lx > w - c ? 1 : 0;
         const cy = ly < c ? -1 : ly > h - c ? 1 : 0;
-        if (cx === 1 && cy === -1) {
-            // top right: just the outer strip resizes
-            const t = TR_EDGE * sf;
-            return lx > w - t || ly < t ? [1, -1] : [0, 0];
+        if (cx && cy) {
+            // a corner with a control in it: just the outer strip resizes
+            const zx0 = cx < 0 ? 0 : w - c, zy0 = cy < 0 ? 0 : h - c;
+            const busy = boxes.some(([x0, y0, x1, y1]) =>
+                x1 > zx0 - g && x0 < zx0 + c + g && y1 > zy0 - g && y0 < zy0 + c + g);
+            if (busy) {
+                const t = TR_EDGE * sf;
+                const onX = cx < 0 ? lx < t : lx > w - t;
+                const onY = cy < 0 ? ly < t : ly > h - t;
+                return onX || onY ? [cx, cy] : [0, 0];
+            }
         }
         if (cx && cy) return [cx, cy];
         const ex = lx < e ? -1 : lx > w - e ? 1 : 0;
