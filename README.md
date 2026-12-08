@@ -28,8 +28,27 @@ light around the pill and a live visualiser.
 
 ## Install
 
-Requirements: GNOME Shell 45–48, `python3`, `yt-dlp`, and GStreamer with the
-good/bad/libav plugins.
+### Requirements
+
+- **GNOME Shell 45–48** (Ubuntu 23.10–25.04, Fedora 39–42, Arch, and others).
+  It is a GNOME extension: KDE, XFCE, Cinnamon and others are not supported.
+- **python3** with GObject (`python3-gi`).
+- **yt-dlp**, recent: `pipx install yt-dlp` (distro packages are often too old).
+- **deno or node**: yt-dlp needs a JavaScript runtime for YouTube.
+- **GStreamer** with the base, good, bad and libav plugins.
+- A **Chrome-based browser** (Chrome, Chromium, Brave, Edge, Vivaldi) installed
+  as a normal package, *not* Snap or Flatpak, for the live visualiser.
+  Firefox isn't supported.
+
+| Distro | Command |
+| --- | --- |
+| Ubuntu / Debian | `sudo apt install python3-gi gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav libglib2.0-bin pipx nodejs && pipx install yt-dlp` |
+| Fedora | `sudo dnf install python3-gobject gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav pipx nodejs && pipx install yt-dlp` |
+| Arch | `sudo pacman -S python-gobject gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav python-pipx nodejs && pipx install yt-dlp` |
+
+`./install.sh` checks all of this first and tells you exactly what is missing.
+
+### Steps
 
 ```bash
 git clone https://github.com/lnarayanan03/ytmusic-pill
@@ -39,12 +58,24 @@ cd ytmusic-pill
 
 Then:
 
-1. Log out and back in.
+1. Log out and back in (on Wayland, GNOME loads new extensions only at login).
 2. In Chrome, Brave, Edge or Chromium, open `chrome://extensions`, turn on
    **Developer mode**, click **Load unpacked** and pick `bridge/chrome-extension`.
+   Keep the cloned folder: the browser loads the extension from it.
 3. Play something on music.youtube.com.
 
 To remove it, run `./install.sh --uninstall`.
+
+## Troubleshooting
+
+| Problem | What to do |
+| --- | --- |
+| No pill after installing | Log out and back in. Then check `gnome-extensions info ytmusic-pill@lnarayanan03.github.io` says *ENABLED* / *ACTIVE*. |
+| "Extension is not compatible" | Your GNOME is outside 45–48 (`gnome-shell --version`). |
+| Pill shows, but no video | Update yt-dlp (`pipx upgrade yt-dlp`) and make sure `deno` or `node` is installed. The first video of a song takes a few seconds. |
+| No visualiser | Load the browser extension (step 2), use a non-Snap/Flatpak browser, and run `./install.sh` again after installing the browser. |
+| Video is choppy or the CPU is busy | Pick a smaller **Video size** in the settings, or switch **Song video** off in quick settings. |
+| See what went wrong | `journalctl --user -b -o cat /usr/bin/gnome-shell \| grep -i ytmusic` |
 
 ## Settings
 
