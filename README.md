@@ -1,54 +1,119 @@
 # YT Music Pill
 
-A music pill for the GNOME top bar, made for YouTube Music and YouTube.
-While a song plays, the pill turns into the song's own video, with a soft
-glow (or a blurred reflection) carrying the picture out to the right, ambient
-light around the pill and a live visualiser.
+A music pill for the GNOME top bar. While a song plays, the pill turns into the
+song's own video. It also has a soft glow or a blurred reflection, ambient
+light, a live visualiser that follows the beat, and playback controls. It works
+with YouTube Music and YouTube, and with Spotify or any other player that shows
+up in GNOME's media controls.
 
-**Version 1.0.1** · GNOME Shell 45–48
+**Version 1.0.2** · GNOME Shell 45–48 · Linux only
+
+> **Windows and macOS: not available yet.** YT Music Pill is a GNOME Shell
+> extension, so it runs only on Linux desktops that use GNOME (Ubuntu, Fedora,
+> Arch with GNOME, and others). Versions for Windows and macOS are planned but
+> not ready. KDE, XFCE, Cinnamon and other Linux desktops are not supported
+> either.
+
+---
+
+## Contents
+
+- [Features](#features)
+- [Requirements](#requirements)
+- [Install](#install)
+- [Keeping it: updates, the cloned folder, uninstalling](#keeping-it-updates-the-cloned-folder-uninstalling)
+- [Using the pill](#using-the-pill)
+- [Settings explained](#settings-explained)
+- [Troubleshooting](#troubleshooting)
+- [How it works](#how-it-works)
+- [Privacy](#privacy)
+
+---
 
 ## Features
 
-- **Song video in the pill.** The pill finds the song's video and plays it,
-  muted, in sync with the music you hear. The top bar grows taller to fit it,
-  and windows move down so nothing is covered.
-- **Video sizes.** Small, Medium, Large, or Huge (as big as fits before the
-  clock).
-- **Tail styles.** *Soft colour glow* or *Blurred reflection* to the right of
-  the video.
-- **Ambient light** in the video's colours around the pill.
-- **Live visualiser.** It uses beat numbers from the browser tab. No audio
-  ever leaves the tab.
-- **youtube.com mode.** Watch a YouTube video in the top bar while you work.
-  It shows the whole 16:9 picture, with the controls on hover.
+### Song video in the pill
+- The pill finds the video of the song that is playing and plays it **muted**,
+  in sync with the music you hear.
+- Songs that have no video of their own (for example Spotify tracks or YouTube
+  Music "audio only" songs) are matched on YouTube by **song name and artist**.
+- The top bar grows taller to fit the video, and windows move down, so nothing
+  gets covered.
+- The album cover appears straight away and holds the place until the video is
+  ready. It takes a few seconds the first time a song plays.
+- Black bars (letterboxing) are detected and cut, so the picture fills the pill.
 - **Livestreams** play at their live point.
-- **Normal pill** when no video plays: album-art colours, buttons, title and
-  progress, plus a dropdown card with seek, volume and a big video.
-- **Quick settings switch** called "Song video".
 
-## Install
+### Floating video window
+- If you prefer, the video can play in its **own window** instead of the top
+  bar, and the pill stays small.
+- Drag it anywhere. Resize it from **any edge or corner**; it keeps the video's
+  shape.
+- Adjust its **opacity**, from 20% (see-through, so you can watch while you work)
+  up to fully solid.
+- **✕** closes the video, and the music keeps playing. The **dock** button sends
+  the video back to the top bar.
+- It remembers its position and size.
 
-### Requirements
+### youtube.com mode
+- Watch a normal YouTube video in the top bar while you work. It shows the whole
+  16:9 picture, and the controls appear when you hover.
 
-- **GNOME Shell 45–48** (Ubuntu 23.10–25.04, Fedora 39–42, Arch, and others).
-  It is a GNOME extension: KDE, XFCE, Cinnamon and others are not supported.
+### Visualiser and beat effects
+- **Full** visualiser: bars across the whole pill. **Compact**: small bars at the
+  left. Or **off**.
+- Bars adjust to each song's loudness on their own, so quiet songs still move
+  and loud songs don't stay maxed out.
+- **Beat effects** on every bass hit, each one switched on or off separately:
+  - **Glow**: the pill's edge lights up in the song's colour.
+  - **Vibration**: a light shake of a pixel or two.
+  - **Size pulse**: the pill grows a little and springs back.
+- Where the beat comes from:
+  - **YouTube / YouTube Music**: the browser extension sends beat levels from
+    the tab. These are numbers only; no audio leaves the tab.
+  - **Spotify (desktop or web) and other apps**: the pill reads the levels of the
+    sound going to your speakers or headphones. It never uses the microphone and
+    records nothing.
+
+### Look
+- **Tail styles**: a *soft colour glow* or a *blurred reflection* that carries
+  the picture out to the right of the video.
+- **Ambient light** in the video's colours around the pill.
+- **Normal pill** when no video is playing: colours from the album art, buttons,
+  title and progress.
+- **Dropdown card** (click the pill): seek bar, volume and a big video.
+- **Quick settings switch** called "Song video" to turn the video on or off fast.
+
+---
+
+## Requirements
+
+- **Linux with GNOME Shell 45–48**: Ubuntu 23.10–25.04, Fedora 39–42, Arch, and
+  others. Check yours with `gnome-shell --version`.
 - **python3** with GObject (`python3-gi`).
-- **yt-dlp**, recent: `pipx install yt-dlp` (distro packages are often too old).
-- **deno or node**: yt-dlp needs a JavaScript runtime for YouTube.
-- **GStreamer** with the base, good, bad and libav plugins.
+- **yt-dlp**, a recent version: `pipx install yt-dlp`. Distro packages are often
+  too old for YouTube.
+- **deno or node**, because yt-dlp needs a JavaScript runtime for YouTube.
+- **GStreamer** with the base, good, bad and libav plugins. The good plugins
+  include `pulsesrc` and `spectrum`, which the visualiser uses for Spotify and
+  other apps.
 - A **Chrome-based browser** (Chrome, Chromium, Brave, Edge, Vivaldi) installed
-  as a normal package, *not* Snap or Flatpak, for the live visualiser.
+  as a normal package, *not* Snap or Flatpak. Their sandbox blocks the link to
+  the pill. You only need it for the YouTube / YouTube Music beat and queue.
   Firefox isn't supported.
 
 | Distro | Command |
 | --- | --- |
-| Ubuntu / Debian | `sudo apt install python3-gi gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav libglib2.0-bin pipx nodejs && pipx install yt-dlp` |
+| Ubuntu / Debian | `sudo apt install python3-gi gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-pulseaudio libglib2.0-bin pipx nodejs && pipx install yt-dlp` |
 | Fedora | `sudo dnf install python3-gobject gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav pipx nodejs && pipx install yt-dlp` |
 | Arch | `sudo pacman -S python-gobject gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav python-pipx nodejs && pipx install yt-dlp` |
 
-`./install.sh` checks all of this first and tells you exactly what is missing.
+`./install.sh` checks all of this before it installs anything and tells you
+exactly what is missing and which command adds it.
 
-### Steps
+---
+
+## Install
 
 ```bash
 git clone https://github.com/lnarayanan03/ytmusic-pill
@@ -58,37 +123,133 @@ cd ytmusic-pill
 
 Then:
 
-1. Log out and back in (on Wayland, GNOME loads new extensions only at login).
-2. In Chrome, Brave, Edge or Chromium, open `chrome://extensions`, turn on
-   **Developer mode**, click **Load unpacked** and pick `bridge/chrome-extension`.
-   Keep the cloned folder: the browser loads the extension from it.
-3. Play something on music.youtube.com.
+1. **Log out and back in.** On Wayland, GNOME loads new extensions only at login.
+2. **Add the browser extension** (for YouTube / YouTube Music): open
+   `chrome://extensions` (or `brave://extensions`, `edge://extensions`), turn on
+   **Developer mode**, click **Load unpacked**, and pick the
+   `bridge/chrome-extension` folder inside the clone.
+3. Play something on music.youtube.com, YouTube or Spotify.
 
-To remove it, run `./install.sh --uninstall`.
+---
+
+## Keeping it: updates, the cloned folder, uninstalling
+
+**Keep the cloned folder.** The browser loads its extension straight from
+`bridge/chrome-extension`, so if you delete or move the folder, the YouTube beat
+and queue stop working. The GNOME part is copied into
+`~/.local/share/gnome-shell/extensions/` and keeps working anyway.
+
+**To update to a new version:**
+
+```bash
+cd ytmusic-pill
+git pull
+./install.sh
+```
+
+Then log out and back in, and click the reload ↻ button for the extension in
+`chrome://extensions`. Your settings stay as they were.
+
+**Keep yt-dlp up to date.** YouTube changes often. If videos stop appearing,
+run `pipx upgrade yt-dlp` first.
+
+**To turn it off without removing it:** use the Extensions app, or run
+`gnome-extensions disable ytmusic-pill@lnarayanan03.github.io`.
+
+**To remove it completely:**
+
+```bash
+./install.sh --uninstall
+```
+
+Then remove the extension in `chrome://extensions` and delete the cloned folder.
+Caches in `~/.cache/ytmusic-pill/` are safe to delete at any time.
+
+---
+
+## Using the pill
+
+| Action | What it does |
+| --- | --- |
+| Click the pill | Opens the card with seek bar, volume and a big video |
+| Right-click the pill | Opens the settings |
+| Buttons in the pill | Previous · play/pause · next |
+| Quick settings → **Song video** | Turns the video on or off |
+| Floating window: drag | Moves it |
+| Floating window: drag an edge or corner | Resizes it |
+| Floating window: click | Play / pause |
+| Floating window: scroll | Changes the opacity |
+| Floating window: **dock** button | Sends the video back to the top bar |
+| Floating window: **✕** | Closes the video; the music keeps playing (turn it back on with *Show the video*) |
+
+---
+
+## Settings explained
+
+Open them by right-clicking the pill, or run
+`gnome-extensions prefs ytmusic-pill@lnarayanan03.github.io`.
+Most changes apply right away. **Side of the top bar** is the exception: it
+needs you to log out and back in.
+
+### Video page
+
+| Setting | Options (default **bold**) | What it does |
+| --- | --- | --- |
+| **Show the video** | **on** / off | Plays the song's video. Off = the plain music pill. Same as the "Song video" quick setting. |
+| **Where it plays** | **In the top bar** / In a floating window | Top bar: the pill becomes the video. Floating window: the pill stays small, and the video gets its own window. |
+
+*In the top bar* (shown when the video plays in the top bar):
+
+| Setting | Options (default **bold**) | What it does |
+| --- | --- | --- |
+| **Size for songs** | Small / **Medium** / Large / Huge | How much taller the top bar gets while a song's video plays. *Huge* is as big as fits before the clock. |
+| **Size for youtube.com** | Same as songs / **Large** / Bigger / Biggest | The same, for normal YouTube videos. Windows move down, so nothing is covered. |
+| **Beside the video** | **Soft colour glow** / Blurred reflection | How the part of the pill to the right of the video looks. |
+| **Ambient light** | **on** / off | A soft light in the video's colours around the pill. |
+
+*Floating window* (shown when the video plays in a floating window):
+
+| Setting | Options (default **bold**) | What it does |
+| --- | --- | --- |
+| **Opacity** | 20–**100**% | Lower lets you see your work through the video. You can also scroll on the window. |
+| **Position and size → Reset** | button | Puts the window back in the bottom-right corner at its normal size. |
+
+### Visualiser page
+
+| Setting | Options (default **bold**) | What it does |
+| --- | --- | --- |
+| **Style** | **Full** / Compact / Off | Bars in the pill when no video is showing. With a video, small bars sit next to the buttons. |
+| **Glow** | **on** / off | The pill's edge lights up in the song's colour on every bass hit. |
+| **Vibration** | **on** / off | A light shake on every bass hit. |
+| **Size pulse** | on / **off** | The pill grows a little and springs back on every bass hit. |
+| **Strength** | Soft / **Medium** / Strong | How hard all of the beat effects hit. |
+| **Follow any app's sound** | **on** / off | Needed for Spotify and other apps. Reads the levels of the sound going to your speakers or headphones (never the microphone), only while music plays. YouTube and YouTube Music use the browser link instead. |
+
+### Panel page
+
+| Setting | Options (default **bold**) | What it does |
+| --- | --- | --- |
+| **Song name** | **on** / off | Title and artist next to the buttons. |
+| **Buttons** | **on** / off | Previous, play/pause and next in the pill. |
+| **Longest title** | 10–100, **60** | How many characters show before the title is cut. |
+| **Side of the top bar** | **Left (next to the clock)** / Right | Where the pill sits. Applies after you log out and back in. |
+
+---
 
 ## Troubleshooting
 
 | Problem | What to do |
 | --- | --- |
-| No pill after installing | Log out and back in. Then check `gnome-extensions info ytmusic-pill@lnarayanan03.github.io` says *ENABLED* / *ACTIVE*. |
+| No pill after installing | Log out and back in. Then check that `gnome-extensions info ytmusic-pill@lnarayanan03.github.io` says *ENABLED* / *ACTIVE*. |
 | "Extension is not compatible" | Your GNOME is outside 45–48 (`gnome-shell --version`). |
 | Pill shows, but no video | Update yt-dlp (`pipx upgrade yt-dlp`) and make sure `deno` or `node` is installed. The first video of a song takes a few seconds. |
-| No visualiser | Load the browser extension (step 2), use a non-Snap/Flatpak browser, and run `./install.sh` again after installing the browser. |
-| Video is choppy or the CPU is busy | Pick a smaller **Video size** in the settings, or switch **Song video** off in quick settings. |
+| No visualiser on YouTube | Load the browser extension (Install, step 2), use a browser that isn't Snap or Flatpak, and run `./install.sh` again after installing the browser. |
+| No visualiser on Spotify | Turn on **Follow any app's sound**, and make sure the GStreamer good plugins (and, on Debian/Ubuntu, `gstreamer1.0-pulseaudio`) are installed. |
+| Floating window disappeared | You closed it with ✕. Turn **Show the video** back on. Use **Reset** if it went off-screen. |
+| Video is choppy or the CPU is busy | Pick a smaller size, or switch **Song video** off in quick settings. |
 | See what went wrong | `journalctl --user -b -o cat /usr/bin/gnome-shell \| grep -i ytmusic` |
 
-## Settings
-
-Right-click the pill, or run `gnome-extensions prefs ytmusic-pill@lnarayanan03.github.io`.
-
-| Setting | Values |
-| --- | --- |
-| Play the video in the pill | on / off (also in quick settings) |
-| Video size (songs) | Small · Medium · Large · Huge |
-| Video size (youtube.com) | Same as songs · Large · Bigger · Biggest |
-| Video extension style | Soft colour glow · Blurred reflection |
-| Ambient light | on / off |
-| Panel | track name, buttons, side (left by the clock / right), title length |
+---
 
 ## How it works
 
@@ -98,31 +259,33 @@ music.youtube.com tab ──(browser extension: beat levels, video id, queue)─
 media player (MPRIS) ──► gnome/player.js ──► gnome/indicator.js ◄── bridge socket
                                                │
                          videoinfo.py ◄────────┤  finds the song's video (yt-dlp)
-                         videoplay.py ◄────────┘  plays its picture (GStreamer)
+                         videoplay.py ◄────────┤  plays its picture (GStreamer)
+                         audiotap.py  ◄────────┘  sound levels for other apps
 ```
 
 | Path | What it is |
 | --- | --- |
-| `gnome/` | the GNOME Shell extension |
 | `gnome/extension.js` | entry point, quick settings switch, panel placement |
 | `gnome/player.js` | finds media players on D-Bus (MPRIS) and follows the active one |
-| `gnome/indicator.js` | the pill, its layouts and the dropdown card |
+| `gnome/indicator.js` | the pill, its layouts, the visualiser and the dropdown card |
+| `gnome/float.js` | the floating video window |
 | `gnome/video.js` | video feed, the video and glow/reflection shaders |
+| `gnome/beat.js` | beat detection and auto-ranged bars |
+| `gnome/sound.js`, `gnome/audiotap.py` | sound levels from the speakers/headphones output (Spotify and other apps) |
 | `gnome/strip.js` | ambient light around the pill |
 | `gnome/bridge.js` | socket for the browser extension (beat levels, frames, queue) |
 | `gnome/videoinfo.py` | looks up a song's YouTube video |
 | `gnome/videoplay.py` | plays the video's picture, muted, and sends frames to the pill |
 | `bridge/chrome-extension/` | browser extension in the YouTube Music / YouTube tab |
-| `bridge/host/` | native messaging host that relays the tab's data to the pill |
-
-Caches live in `~/.cache/ytmusic-pill/` and are safe to delete.
+| `bridge/host/` | native messaging host that passes the tab's data to the pill |
 
 ## Privacy
 
 Everything runs on your computer. The browser extension sends only numbers
-(beat levels), the video id and small video frames, and only to the local
-socket. The pill doesn't record any audio, and it has no accounts and no
-telemetry.
+(beat levels), the video id and small video frames, and only to a local socket.
+For other apps, the pill reads only sound *levels* from the output and never
+from the microphone. It doesn't record or save any audio, and it has no
+accounts and no telemetry.
 
 ## Credits
 
