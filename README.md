@@ -39,6 +39,8 @@ up in GNOME's media controls.
   Music "audio only" songs) are matched on YouTube by **song name and artist**.
 - The top bar grows taller to fit the video, and windows move down, so nothing
   gets covered.
+- The **down arrow** button (left of *previous*) moves the video out of the top
+  bar into the floating window.
 - The album cover appears straight away and holds the place until the video is
   ready. It takes a few seconds the first time a song plays.
 - Black bars (letterboxing) are detected and cut, so the picture fills the pill.
@@ -51,13 +53,20 @@ up in GNOME's media controls.
   shape.
 - Adjust its **opacity**, from 20% (see-through, so you can watch while you work)
   up to fully solid.
-- **✕** closes the video, and the music keeps playing. The **dock** button sends
-  the video back to the top bar.
+- **✕** closes the video, and the music keeps playing. The **up arrow** button
+  sends the video back to the top bar (the pill's **down arrow** sends it here
+  again).
 - It remembers its position and size.
 
 ### youtube.com mode
 - Watch a normal YouTube video in the top bar while you work. It shows the whole
-  16:9 picture, and the controls appear when you hover.
+  16:9 picture, and the controls appear when you hover (including the down
+  arrow to move it to the floating window).
+
+### Pauses when you step away
+- Locking the screen or putting the computer to sleep **pauses the music**.
+  This works with Caffeine on too (Caffeine only keeps the screen awake).
+  Press play when you are back.
 
 ### Visualiser and beat effects
 - **Full** visualiser: bars across the whole pill. **Compact**: small bars at the
@@ -173,14 +182,15 @@ Caches in `~/.cache/ytmusic-pill/` are safe to delete at any time.
 | --- | --- |
 | Click the pill | Opens the card with seek bar, volume and a big video |
 | Right-click the pill | Opens the settings |
-| Buttons in the pill | Previous · play/pause · next |
+| Buttons in the pill | Move video to floating window (down arrow) · previous · play/pause · next |
 | Quick settings → **Song video** | Turns the video on or off |
 | Floating window: drag | Moves it |
 | Floating window: drag an edge or corner | Resizes it |
 | Floating window: click | Play / pause |
 | Floating window: scroll | Changes the opacity |
-| Floating window: **dock** button | Sends the video back to the top bar |
+| Floating window: **up arrow** button | Sends the video back to the top bar |
 | Floating window: **✕** | Closes the video; the music keeps playing (turn it back on with *Show the video*) |
+| Lock the screen / sleep | Pauses the music |
 
 ---
 

@@ -109,17 +109,10 @@ export class FloatPlayer {
             if (pct !== this._opacitySetting()) this._settings.set_int('float-opacity', pct);
         });
         bottom.add_child(this._slider);
-        // the resize corner
-        this._grip = new St.Icon({
-            icon_name: 'view-fullscreen-symbolic', icon_size: 12, reactive: true,
-            style_class: 'ytmusic-float-grip', y_align: Clutter.ActorAlign.CENTER,
-        });
-        bottom.add_child(this._grip);
         this._ui.add_child(bottom);
         this.actor.add_child(this._ui);
 
         this.actor.connect('button-press-event', (_a, ev) => this._press(ev, 'move'));
-        this._grip.connect('button-press-event', (_a, ev) => this._press(ev, 'size', 1, 1));
         this.actor.connect('motion-event', (_a, ev) => this._motion(ev));
         // any border or corner of the window resizes it too
         this.actor.connect('captured-event', (_a, ev) => {

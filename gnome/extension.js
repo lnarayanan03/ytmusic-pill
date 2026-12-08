@@ -48,6 +48,16 @@ export default class YTMusicPillExtension extends Extension {
             });
         }
 
+        // going to sleep: pause the music (locking the screen does it in
+        // disable(), which GNOME calls when the lock screen comes up)
+        this._sleepId = Gio.DBus.system.signal_subscribe(
+            'org.freedesktop.login1', 'org.freedesktop.login1.Manager', 'PrepareForSleep',
+            '/org/freedesktop/login1', null, Gio.DBusSignalFlags.NONE,
+            (_c, _s, _p, _i, _n, params) => {
+                const [sleeping] = params.deepUnpack();
+                if (sleeping) this._pauseMusic();
+            });
+
         this._players = new PlayerWatcher();
         this._players.onActiveChanged = player => this._indicator?.setPlayer(player);
         this._players.start()
@@ -71,7 +81,18 @@ export default class YTMusicPillExtension extends Extension {
         if (chrome !== null) this._indicator.setTextCap((panel.width - clockW) / 2 - others - 28 - chrome);
     }
 
+    // pause whatever is playing (Caffeine or not: it only keeps the screen awake)
+    _pauseMusic() {
+        const p = this._players?.activePlayer;
+        if (p?.isPlaying) p.pause();
+    }
+
     disable() {
+        // the screen is being locked (not the extension switched off or a
+        // log out): pause the music before the player is let go
+        if (Main.sessionMode.isLocked) this._pauseMusic();
+        if (this._sleepId) Gio.DBus.system.signal_unsubscribe(this._sleepId);
+        this._sleepId = 0;
         if (this._fitId) GLib.source_remove(this._fitId);
         this._fitId = 0;
         this._players?.stop();

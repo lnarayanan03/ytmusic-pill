@@ -410,14 +410,3 @@
 .ytmusic-float-close:hover {
     background-color: rgba(255, 50, 60, 1);
 }
-
-.ytmusic-float-grip {
-    color: rgba(255, 255, 255, 0.75);
-    padding: 4px;
-    margin-left: 6px;
-    border-radius: 6px;
-}
-
-.ytmusic-float-grip:hover {
-    background-color: rgba(255, 255, 255, 0.2);
-}

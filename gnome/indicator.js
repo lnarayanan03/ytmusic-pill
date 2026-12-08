@@ -924,10 +924,14 @@ class YTMusicIndicator extends PanelMenu.Button {
         this._cRow = new St.BoxLayout({ x_expand: true, y_expand: true, x_align: Clutter.ActorAlign.START, y_align: Clutter.ActorAlign.CENTER });
         this._vizSlot = new St.Widget({ reactive: false, y_align: Clutter.ActorAlign.CENTER });
         this._canvasCtl = new St.BoxLayout({ style_class: 'ytmusic-canvas-controls', y_align: Clutter.ActorAlign.CENTER });
+        // send the video down into its own floating window (the window's
+        // "back to the top bar" button brings it back)
+        this._cFloat = makePressButton('go-bottom-symbolic', 'ytmusic-canvas-btn', 14, () => this._toFloat());
+        this._cFloat.accessible_name = 'Move the video to a floating window';
         this._cPrev = makePressButton('media-skip-backward-symbolic', 'ytmusic-canvas-btn', 14, () => this._player?.previous());
         this._cPlay = makePressButton('media-playback-start-symbolic', 'ytmusic-canvas-btn ytmusic-canvas-play', 14, () => this._userPlayPause());
         this._cNext = makePressButton('media-skip-forward-symbolic', 'ytmusic-canvas-btn', 14, () => this._player?.next());
-        for (const b of [this._cPrev, this._cPlay, this._cNext]) this._canvasCtl.add_child(b);
+        for (const b of [this._cFloat, this._cPrev, this._cPlay, this._cNext]) this._canvasCtl.add_child(b);
         this._cRow.add_child(this._canvasCtl);
         this._cRow.add_child(this._vizSlot);
         this._canvasBar.add_child(this._cRow);
@@ -953,6 +957,9 @@ class YTMusicIndicator extends PanelMenu.Button {
             x_align: Clutter.ActorAlign.FILL, y_align: Clutter.ActorAlign.CENTER,
         });
         this._yTitleClip.set_child(this._yTitle);
+        this._yFloat = makePressButton('go-bottom-symbolic', 'ytmusic-canvas-btn ytmusic-yt-float', 16, () => this._toFloat());
+        this._yFloat.accessible_name = 'Move the video to a floating window';
+        this._ytOverlay.add_child(this._yFloat);
         this._ytOverlay.add_child(this._yPlay);
         this._ytOverlay.add_child(this._yTitleClip);
         this._ytOverlay.add_child(this._yTime);
@@ -1309,6 +1316,13 @@ class YTMusicIndicator extends PanelMenu.Button {
         }
     }
 
+    // The pill's "down" button: the video leaves the top bar for its own
+    // floating window (switched on again if the red cross had turned it off)
+    _toFloat() {
+        this._settings.set_string('video-place', 'float');
+        if (!this._settings.get_boolean('play-video')) this._settings.set_boolean('play-video', true);
+    }
+
     // Play/pause pressed by you: during a hold it plays right away.
     _userPlayPause() {
         if (this._hold) {
@@ -1569,7 +1583,8 @@ class YTMusicIndicator extends PanelMenu.Button {
         const tailW = () => {
             const ic = cl(ph * 0.13, 12, 17);
             const pS = cl(ph * 0.035, 2, 8), pB = cl(ph * 0.05, 2, 8);
-            const btns = 2 * (ic + 2 * pS) + (ic + 4 + 2 * pB) + 2 * cl(ph * 0.025, 0, 6);
+            // float, prev, next + the bigger play, and the gaps between the four
+            const btns = 3 * (ic + 2 * pS) + (ic + 4 + 2 * pB) + 3 * cl(ph * 0.025, 0, 6);
             const g = cl(ph * 0.06, 4, 10);
             const pr = cl(Math.max(ph * 0.08, pillRadius(ph) * 0.6), 6, 16);
             return g + btns + g + cl(ph * 0.42, 22, 44) + pr;
@@ -1651,6 +1666,9 @@ class YTMusicIndicator extends PanelMenu.Button {
                 const icon = cl(ph * 0.12, 14, 22), pad = cl(ph * 0.04, 3, 8);
                 this._yPlay.child.icon_size = icon;
                 this._yPlay.set_style(`padding: ${pad}px; border-radius: ${Math.round((icon + pad * 2) * 0.3)}px;`);
+                const fi = Math.round(icon * 0.8);
+                this._yFloat.child.icon_size = fi;
+                this._yFloat.set_style(`padding: ${pad}px; border-radius: ${Math.round((fi + pad * 2) * 0.3)}px;`);
                 this._yTime.set_style(`font-size: ${cl(ph * 0.075, 10, 14)}px;`);
                 this._yTitle.set_style(`font-size: ${cl(ph * 0.085, 11, 15)}px;`);
                 this._ytOverlay.set_style(`padding: 0 ${cl(ph * 0.05, 6, 14)}px ${cl(ph * 0.1, 10, 22)}px; spacing: ${cl(ph * 0.04, 4, 10)}px;`);
@@ -1715,13 +1733,14 @@ class YTMusicIndicator extends PanelMenu.Button {
         void ah;
         this._cText.translation_y = 0;
         this._canvasCtl.set_style(`spacing: ${cl(ph * 0.025, 0, 6)}px;`);
-        for (const b of [this._cPrev, this._cPlay, this._cNext]) {
+        for (const b of [this._cFloat, this._cPrev, this._cPlay, this._cNext]) {
             const big = b === this._cPlay;
             const sz = big ? icon + 4 : icon;
             b.child.icon_size = sz;
             const pad = cl(ph * (big ? 0.05 : 0.035), 2, 8);
             b.set_style(`padding: ${pad}px; border-radius: ${Math.round((sz + pad * 2) * 0.3)}px;`);
         }
+        this._cFloat.visible = !slim;
         this._cPrev.visible = !slim;
         this._cNext.visible = !slim;
         this._cText.visible = !slim;
@@ -1855,11 +1874,11 @@ class YTMusicIndicator extends PanelMenu.Button {
 
     // where the visualiser goes inside _viz: the slot left of the buttons
     _measureVizZone() {
-        // the timeline runs from the first visible button (prev) to the end
+        // the timeline runs from the first visible button (float) to the end
         // of the visualiser (or of the buttons when there is none)
         this._progSpan = null;
         const [vx0] = this._viz.get_transformed_position();
-        const first = [this._cPrev, this._cPlay, this._cNext].find(b => b.visible);
+        const first = [this._cFloat, this._cPrev, this._cPlay, this._cNext].find(b => b.visible);
         const last = this._vizSlot.visible ? this._vizSlot : this._canvasCtl;
         if (first && this._canvasCtl.visible) {
             const [fx] = first.get_transformed_position();
