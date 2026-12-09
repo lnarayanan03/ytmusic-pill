@@ -44,6 +44,12 @@ up in GNOME's media controls.
 - The album cover appears straight away and holds the place until the video is
   ready. It takes a few seconds the first time a song plays.
 - Black bars (letterboxing) are detected and cut, so the picture fills the pill.
+- **Hover** over the video to bring up the controls: the buttons and title stay
+  dimmed until you hover, then light up, and a red **✕** appears in the
+  top-right corner. Clicking ✕ turns the video off at once, and the music keeps
+  playing. The visualiser stays at full brightness the whole time.
+- When you **pause**, the pill shrinks back to the normal pill after a second,
+  and it grows again when you press play. The floating window stays as it is.
 - **Livestreams** play at their live point.
 
 ### Floating video window
@@ -69,14 +75,17 @@ up in GNOME's media controls.
   Press play when you are back.
 
 ### Visualiser and beat effects
-- **Full** visualiser: bars across the whole pill. **Compact**: small bars at the
-  left. Or **off**.
+- **Full** visualiser: bars across the whole pill. **Compact**: small mirrored
+  bars at the left, the same style as the bars beside the video. Or **off**.
 - Bars adjust to each song's loudness on their own, so quiet songs still move
   and loud songs don't stay maxed out.
-- **Beat effects** on every bass hit, each one switched on or off separately:
+- **Beat effects** fire once on every bass hit, right on the beat, and each one
+  can be switched on or off separately:
   - **Glow**: the pill's edge lights up in the song's colour.
   - **Vibration**: a light shake of a pixel or two.
   - **Size pulse**: the pill grows a little and springs back.
+- The effects ease in for a moment when music starts or resumes, so you don't
+  get a burst of flashes at the start.
 - Where the beat comes from:
   - **YouTube / YouTube Music**: the browser extension sends beat levels from
     the tab. These are numbers only; no audio leaves the tab.
@@ -183,6 +192,9 @@ Caches in `~/.cache/ytmusic-pill/` are safe to delete at any time.
 | Click the pill | Opens the card with seek bar, volume and a big video |
 | Right-click the pill | Opens the settings |
 | Buttons in the pill | Move video to floating window (down arrow) · previous · play/pause · next |
+| Hover the video in the top bar | Lights up the buttons and shows a red **✕** |
+| Red **✕** on the top-bar video | Turns the video off; the music keeps playing (turn it back on with *Show the video*) |
+| Pause | After a second, the pill shrinks back to the normal pill |
 | Quick settings → **Song video** | Turns the video on or off |
 | Floating window: drag | Moves it |
 | Floating window: drag an edge or corner | Resizes it |
@@ -256,6 +268,7 @@ needs you to log out and back in.
 | No visualiser on YouTube | Load the browser extension (Install, step 2), use a browser that isn't Snap or Flatpak, and run `./install.sh` again after installing the browser. |
 | No visualiser on Spotify | Turn on **Follow any app's sound**, and make sure the GStreamer good plugins (and, on Debian/Ubuntu, `gstreamer1.0-pulseaudio`) are installed. |
 | Floating window disappeared | You closed it with ✕. Turn **Show the video** back on. Use **Reset** if it went off-screen. |
+| Video in the top bar disappeared | You may have clicked the red ✕ that appears on hover. Turn **Show the video** (or the *Song video* quick setting) back on. |
 | Video is choppy or the CPU is busy | Pick a smaller size, or switch **Song video** off in quick settings. |
 | See what went wrong | `journalctl --user -b -o cat /usr/bin/gnome-shell \| grep -i ytmusic` |
 
