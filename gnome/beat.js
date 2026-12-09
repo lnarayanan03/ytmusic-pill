@@ -12,6 +12,7 @@ export const STRENGTH = { soft: 0.6, medium: 1.0, strong: 1.45 };
 export class Beat {
     constructor() {
         this.kick = 0;        // 0..1, 1 right on a bass hit
+        this.hits = 0;        // counts the bass hits (a new one = the number went up)
         this.energy = 0;      // 0..1, how loud the song is now (slow)
         this.lv = [];         // full visualiser bars, 0..1
         this.pk = [];         // their peak caps
@@ -22,6 +23,8 @@ export class Beat {
         this._hi = new Array(8).fill(0.3);
         this._lo = new Array(8).fill(0);
         this._t = 0;
+        this._wasPlaying = false;
+        this._warm = 0;
     }
 
     reset() {
@@ -53,13 +56,19 @@ export class Beat {
 
         // the boom: the bass jumps well above where it has been lately
         const bass = playing ? Math.max(bands[0] ?? 0, bands[1] ?? 0) * 0.65 + (bands[2] ?? 0) * 0.35 : 0;
+        // the song (re)starts: let the averages settle first, else its first
+        // frames all look like hits (a burst of flashes on every play)
+        if (playing && !this._wasPlaying) { this._warm = 0.4; this._avg = bass; this._prev = bass; }
+        this._wasPlaying = playing;
+        if (this._warm > 0) { this._warm -= dt; this._prev = bass; this._avg = bass; }
         const rise = bass - this._prev;
         this._prev = bass;
         this._avg += (bass - this._avg) * Math.min(1, dt * 2.2);
         if (hit !== null) {
-            if (playing && hit > 0) { this._since = 0; this.kick = Math.max(this.kick, clamp01(hit)); }
-        } else if (playing && this._since > 0.17 && bass > 0.3 && bass > this._avg * 1.18 + 0.04 && rise > 0.03) {
+            if (playing && hit > 0) { this._since = 0; this.hits++; this.kick = Math.max(this.kick, clamp01(hit)); }
+        } else if (playing && this._warm <= 0 && this._since > 0.17 && bass > 0.3 && bass > this._avg * 1.18 + 0.04 && rise > 0.03) {
             this._since = 0;
+            this.hits++;
             this.kick = Math.max(this.kick, clamp01(0.55 + (bass - this._avg) * 2.2));
         }
         this.kick *= Math.exp(-dt * 7.5);

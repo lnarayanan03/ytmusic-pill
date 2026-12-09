@@ -63,7 +63,10 @@ def main():
     loop = GLib.MainLoop()
     out = sys.stdout
     # bass energy (dB): its slow average and the last frame, for the hits
-    kk = {'avg': -60.0, 'prev': -60.0, 'since': 1.0, 'dev': 3.0}
+    # 'warm': frames still to wait after starting, while the averages settle
+    # (they started far below the song, so its first frames all looked like
+    # big hits: a burst of 4 flashes every time a song started or resumed)
+    kk = {'avg': None, 'prev': 0.0, 'since': 1.0, 'dev': 3.0, 'warm': int(0.5 / (INTERVAL_MS / 1000.0))}
     dt = INTERVAL_MS / 1000.0
 
     def bass_hit(vals):
@@ -71,6 +74,8 @@ def main():
         a, b = kick_bins
         p = sum(10 ** (v / 10.0) for v in vals[a:b])
         e = 10.0 * math.log10(max(p, 1e-12))
+        if kk['avg'] is None:
+            kk['avg'] = kk['prev'] = e
         rise = e - kk['prev']
         kk['prev'] = e
         kk['since'] += dt
@@ -79,6 +84,9 @@ def main():
         kk['avg'] += (e - kk['avg']) * min(1.0, dt / 0.4)
         kk['dev'] += (abs(above) - kk['dev']) * min(1.0, dt / 1.5)
         thr = max(2.5, 0.9 * kk['dev'])
+        if kk['warm'] > 0:
+            kk['warm'] -= 1
+            return 0.0
         if e > -55 and kk['since'] > 0.14 and rise > 1.2 and above > thr:
             kk['since'] = 0.0
             return round(min(1.0, 0.45 + (above - thr) / 10.0), 3)

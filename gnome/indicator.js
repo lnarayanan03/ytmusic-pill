@@ -36,7 +36,6 @@ const BAR_TICK_MS = 110;
 const FRAME_MS = 33;                 // ~30 fps while the pill is moving
 const PANEL_ART = 24;
 const CARD_ART = 96;
-const PANEL_BARS = 7;
 const CARD_BARS = 32;
 const DEFAULT_ACCENT = [255, 48, 64]; // YouTube-ish red
 
@@ -853,7 +852,13 @@ class YTMusicIndicator extends PanelMenu.Button {
             x_expand: true, y_expand: true, x_align: Clutter.ActorAlign.FILL, y_align: Clutter.ActorAlign.FILL,
         });
         this._pillContent = content;
-        this._panelEq = new Equalizer(PANEL_BARS, 16, 'ytmusic-panel-eq');
+        // compact visualiser: the same mirrored bars the video pill has beside its buttons
+        this._miniViz = new St.DrawingArea({
+            style_class: 'ytmusic-panel-miniviz', reactive: false, visible: false,
+            y_expand: true, y_align: Clutter.ActorAlign.FILL,
+        });
+        this._miniViz.connect('repaint', area => this._paintMiniViz(area));
+        this._vzMini = { lv: [], pk: [], hold: [], bass: 0, t: 0 };
         this._panelArt = new ArtBox(PANEL_ART, 'ytmusic-panel-art');
 
         const textBox = new St.BoxLayout({ style_class: 'ytmusic-panel-text', y_align: Clutter.ActorAlign.CENTER });
@@ -874,7 +879,7 @@ class YTMusicIndicator extends PanelMenu.Button {
         this._panelControls.add_child(this._panelNext);
 
         this._panelArt.y_align = Clutter.ActorAlign.CENTER;
-        content.add_child(this._panelEq);
+        content.add_child(this._miniViz);
         content.add_child(this._panelArt);
         content.add_child(textBox);
         content.add_child(this._panelControls);
@@ -965,12 +970,19 @@ class YTMusicIndicator extends PanelMenu.Button {
         this._ytOverlay.add_child(this._yTime);
         this._ytK = 0;
         pill.add_child(this._ytOverlay);
+        // hover: a small red button in the video's top-right corner turns
+        // the video off at once (like the floating window's)
+        this._cClose = makePressButton('window-close-symbolic', 'ytmusic-canvas-close', 10, () => this._hotClose());
+        this._cClose.accessible_name = 'Turn the video off';
+        this._cClose.set({ visible: false, opacity: 0, x_expand: true, y_expand: true,
+            x_align: Clutter.ActorAlign.END, y_align: Clutter.ActorAlign.START });
+        this._closeK = 0;
         pill.add_child(this._fx);
+        pill.add_child(this._cClose);
         // our own hover glow, drawn on the pill's own rounded shape
         this.connect('notify::hover', () => {
             this._fxDirty = true;
             this._fx.queue_repaint();
-            this._canvasBar.opacity = this.hover ? 255 : 230;
             this._wake();
         });
 
@@ -1225,8 +1237,9 @@ class YTMusicIndicator extends PanelMenu.Button {
             this._coverOutUntil = 0;
             if (!vidWanted) {
                 // the video gives way to the cover first, then the pill shrinks
-                if (this._canvasShown && this._pillVideo?._art)
+                if (this._canvasShown && this._pillVideo?._art && !this._hotClosing)
                     this._coverOutUntil = GLib.get_monotonic_time() + 700000;
+                this._hotClosing = false;
                 this._video.pause();
                 if (this._hold?.video) this._releaseHold();
             } else if (this._song) {
@@ -1318,6 +1331,15 @@ class YTMusicIndicator extends PanelMenu.Button {
 
     // The pill's "down" button: the video leaves the top bar for its own
     // floating window (switched on again if the red cross had turned it off)
+    // the red button on the video: off right now (no cover hand-over, no
+    // waiting for the settings round trip); the setting follows
+    _hotClose() {
+        this._hotClosing = true;
+        this._config = { ...this._config, playVideo: false };
+        this._configChanged();
+        this._settings.set_boolean('play-video', false);
+    }
+
     _toFloat() {
         this._settings.set_string('video-place', 'float');
         if (!this._settings.get_boolean('play-video')) this._settings.set_boolean('play-video', true);
@@ -1384,11 +1406,18 @@ class YTMusicIndicator extends PanelMenu.Button {
     // pill, behind the text), compact (the small bars), or none.
     _applyVizMode() {
         const mode = this._fxCfg.visualizer;
-        this._panelEq.visible = mode === 'compact';
+        this._miniViz.visible = mode === 'compact';
         if (mode === 'full') this._pill.add_style_class_name('ytmusic-viz-full');
         else this._pill.remove_style_class_name('ytmusic-viz-full');
-        if (!this._fxCfg.shake) { this._pill.translation_x = 0; this._pill.translation_y = 0; }
-        if (!this._fxCfg.pulse) this._pill.set_scale(1, 1);
+        if (!this._fxCfg.shake) {
+            this._pill.remove_transition('ytmusic-shake');
+            this._pill.translation_x = 0; this._pill.translation_y = 0;
+        }
+        if (!this._fxCfg.pulse) {
+            this._pill.remove_transition('scale-x');
+            this._pill.remove_transition('scale-y');
+            this._pill.set_scale(1, 1);
+        }
         this._fxDirty = true;
     }
 
@@ -1416,26 +1445,79 @@ class YTMusicIndicator extends PanelMenu.Button {
         this._tapHit = 0;
         // the made-up levels never make the pill shake or flash
         const k = live ? this._beat.kick * this._fxCfg.strength : 0;
-        // a new bass hit: the small bars jump too
-        if (live && playing && this._beat.kick > (this._kickSeen ?? 0) + 0.25) {
-            this._panelEq.beat(this._fxCfg.strength);
+        // a new bass hit: the shake and the size pulse are started once, as
+        // compositor animations (smooth at the screen's own rate; moving the
+        // pill by hand from this 30 fps loop, to random spots, only jittered)
+        if (live && playing && this._beat.hits !== this._hitsSeen) {
+            // the hit's own strength (the kick just jumped to it)
+            this._beatHit(Math.min(1.4, k));
             if (this.menu.isOpen) this._card.equalizer.beat?.(this._fxCfg.strength);
         }
-        this._kickSeen = this._beat.kick;
+        this._hitsSeen = this._beat.hits;
         const c = this._fxCfg;
-        if (c.shake) {
-            const a = k > 0.02 ? k : 0;
-            const sf = St.ThemeContext.get_for_stage(global.stage).scale_factor || 1;
-            this._pill.translation_x = a ? (Math.random() * 2 - 1) * a * 1.3 * sf : 0;
-            this._pill.translation_y = a ? (Math.random() * 2 - 1) * a * 0.8 * sf : 0;
-        }
-        if (c.pulse) {
-            const sc = 1 + (this._canvasShown ? 0.018 : 0.04) * Math.min(1.4, k);
-            this._pill.set_scale(sc, sc);
-        }
         const g = c.glow ? Math.round(Math.min(1, k) * 40) / 40 : 0;
         if (g !== this._glowK) { this._glowK = g; this._fxDirty = true; }
         return k > 0 || this._beat.busy;
+    }
+
+    // One beat on the pill: a quick, light side-to-side shake that dies out,
+    // and a short swell in size (fast up, softer back).
+    _beatHit(k) {
+        const c = this._fxCfg, pill = this._pill;
+        if (c.shake && k > 0.05) {
+            const sf = St.ThemeContext.get_for_stage(global.stage).scale_factor || 1;
+            const a = Math.max(0.7, 1.5 * k) * sf * (Math.random() < 0.5 ? -1 : 1);
+            const Q = Clutter.AnimationMode.EASE_OUT_QUAD;
+            pill.ease({
+                translation_x: a, translation_y: Math.abs(a) * 0.45, duration: 35, mode: Q,
+                onComplete: () => pill.ease({
+                    translation_x: -0.6 * a, translation_y: 0, duration: 60, mode: Clutter.AnimationMode.EASE_IN_OUT_QUAD,
+                    onComplete: () => pill.ease({
+                        translation_x: 0.25 * a, duration: 60, mode: Clutter.AnimationMode.EASE_IN_OUT_QUAD,
+                        onComplete: () => pill.ease({ translation_x: 0, duration: 90, mode: Q }),
+                    }),
+                }),
+            });
+        }
+        if (c.pulse && k > 0.05) {
+            const s = 1 + (this._canvasShown ? 0.018 : 0.04) * k;
+            pill.ease({
+                scale_x: s, scale_y: s, duration: 45, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                onComplete: () => pill.ease({ scale_x: 1, scale_y: 1, duration: 280, mode: Clutter.AnimationMode.EASE_OUT_CUBIC }),
+            });
+        }
+    }
+
+    // The video pill under the pointer: its buttons, title and small
+    // visualiser come up from a slight dim and get a soft glow, and the red
+    // close button shows in the top-right corner (hidden otherwise).
+    _stepHover(dt, ytv) {
+        const want = this.hover ? 1 : 0;
+        this._closeK += (want - this._closeK) * Math.min(1, dt * (want ? 14 : 6));
+        if (Math.abs(want - this._closeK) < 0.01) this._closeK = want;
+        const k = this._closeK;
+        const op = Math.round(255 * k);
+        if (this._cClose.opacity !== op) this._cClose.opacity = op;
+        const vis = k > 0.02;
+        if (this._cClose.visible !== vis) this._cClose.visible = vis;
+        if (vis) {
+            // inside the rounded corner, clear of the curve
+            const sf = St.ThemeContext.get_for_stage(global.stage).scale_factor || 1;
+            const ph = this._pill.height || 28;
+            const m = Math.round((pillRadius(ph) * 0.3 + ph * 0.05) / sf);
+            const key = `${m}`;
+            if (key !== this._closeKey) {
+                this._closeKey = key;
+                this._cClose.set_style(`margin-top: ${m}px; margin-right: ${Math.round(m * 1.1)}px;`);
+            }
+        }
+        // youtube.com has its own hover controls on the video: no dimming
+        // there; the visualiser always stays as bright as the video
+        const dim = ytv ? 255 : Math.round(170 + 85 * k);
+        for (const a of [this._canvasBar, this._cTitleBox])
+            if (a.opacity !== dim) a.opacity = dim;
+        if (want) this._pill.add_style_class_name('ytmusic-canvas-hot');
+        else this._pill.remove_style_class_name('ytmusic-canvas-hot');
     }
 
     // The full visualiser: filled bars across the whole pill, rising from the
@@ -1751,10 +1833,11 @@ class YTMusicIndicator extends PanelMenu.Button {
 
     // Visualiser: the song's 8 bands spread over the bars (more bars for the
     // lows), quick to rise, slow to fall, with peak caps that hang a moment.
-    _stepViz(dt, playing) {
-        const V = this._vz;
-        this._measureVizZone();
-        const w = this._vizZone?.w || 0;
+    _stepViz(dt, playing, V = this._vz, w = null) {
+        if (w === null) {
+            this._measureVizZone();
+            w = this._vizZone?.w || 0;
+        }
         const n = Math.max(5, Math.min(10, Math.floor(w / 4)));
         if (V.lv.length !== n) { V.lv = new Array(n).fill(0); V.pk = new Array(n).fill(0); V.hold = new Array(n).fill(0); }
         // no live levels (no tab, sound reading off or not working): the same
@@ -1805,39 +1888,14 @@ class YTMusicIndicator extends PanelMenu.Button {
         try {
             const [w, h] = area.get_surface_size();
             if (w < 20 || h < 10) return;
-            const V = this._vz, n = V.lv.length;
+            const V = this._vz;
             const pal = this._palette ?? DEFAULT_PALETTE;
             const acc = vivid(pal[0]), acc2 = vivid(pal[1] ?? pal[0], 0.48);
             const R = pillRadius(h);
             const gap = Math.max(0, this._canvasBar.margin_left - this._viz.margin_left);
             const right = Math.max(R * 0.6, 6);
             const z = this._vizZone;
-            if (z && n && z.w > 16 && z.h > 8) {
-                const step = z.w / n, bw = Math.max(1.5, step * 0.5);
-                const cy = z.y + z.h / 2, maxH = z.h / 2;
-                const g = new Cairo.LinearGradient(0, z.y, 0, z.y + z.h);
-                g.addColorStopRGBA(0, acc2[0] / 255, acc2[1] / 255, acc2[2] / 255, 0.8);
-                g.addColorStopRGBA(0.5, 1, 1, 1, 0.95);
-                g.addColorStopRGBA(1, acc[0] / 255, acc[1] / 255, acc[2] / 255, 0.8);
-                cr.setSource(g);
-                cr.setLineCap(Cairo.LineCap.ROUND);
-                cr.setLineWidth(bw);
-                for (let i = 0; i < n; i++) {
-                    const x = z.x + i * step + step / 2;
-                    const hh = Math.max(0.6, V.lv[i] * maxH - bw / 2);
-                    cr.moveTo(x, cy - hh); cr.lineTo(x, cy + hh);
-                }
-                cr.stroke();
-                cr.setSourceRGBA(1, 1, 1, 0.5);
-                cr.setLineWidth(Math.max(1, bw * 0.8));
-                for (let i = 0; i < n; i++) {
-                    if (V.pk[i] < 0.06) continue;
-                    const x = z.x + i * step + step / 2, y = V.pk[i] * maxH + 1.5;
-                    cr.moveTo(x, cy - y); cr.lineTo(x, cy - y + 0.1);
-                    cr.moveTo(x, cy + y); cr.lineTo(x, cy + y + 0.1);
-                }
-                cr.stroke();
-            }
+            this._drawMirrorBars(cr, V, z, acc, acc2);
             // the progress line under the title (youtube.com: on the video instead)
             if (this._cvYT) return;
             const progH = this._cvProgH ?? 2;
@@ -1867,6 +1925,54 @@ class YTMusicIndicator extends PanelMenu.Button {
         } catch (e) {
             if (!this._vizErr) console.error('ytmusic: visualiser draw error:', e.message);
             this._vizErr = true;
+        } finally {
+            cr.$dispose();
+        }
+    }
+
+    // the visualiser's bars, mirrored round a centre line, peak dots above
+    // and below (the video pill's tail and the compact pill share it)
+    _drawMirrorBars(cr, V, z, acc, acc2) {
+        const n = V.lv.length;
+        if (!z || !n || z.w < 16 || z.h < 8) return;
+        const step = z.w / n, bw = Math.max(1.5, step * 0.5);
+        const cy = z.y + z.h / 2, maxH = z.h / 2;
+        const g = new Cairo.LinearGradient(0, z.y, 0, z.y + z.h);
+        g.addColorStopRGBA(0, acc2[0] / 255, acc2[1] / 255, acc2[2] / 255, 0.8);
+        g.addColorStopRGBA(0.5, 1, 1, 1, 0.95);
+        g.addColorStopRGBA(1, acc[0] / 255, acc[1] / 255, acc[2] / 255, 0.8);
+        cr.setSource(g);
+        cr.setLineCap(Cairo.LineCap.ROUND);
+        cr.setLineWidth(bw);
+        for (let i = 0; i < n; i++) {
+            const x = z.x + i * step + step / 2;
+            const hh = Math.max(0.6, V.lv[i] * maxH - bw / 2);
+            cr.moveTo(x, cy - hh); cr.lineTo(x, cy + hh);
+        }
+        cr.stroke();
+        cr.setSourceRGBA(1, 1, 1, 0.5);
+        cr.setLineWidth(Math.max(1, bw * 0.8));
+        for (let i = 0; i < n; i++) {
+            if (V.pk[i] < 0.06) continue;
+            const x = z.x + i * step + step / 2, y = V.pk[i] * maxH + 1.5;
+            cr.moveTo(x, cy - y); cr.lineTo(x, cy - y + 0.1);
+            cr.moveTo(x, cy + y); cr.lineTo(x, cy + y + 0.1);
+        }
+        cr.stroke();
+    }
+
+    // the compact visualiser in the normal pill
+    _paintMiniViz(area) {
+        const cr = area.get_context();
+        try {
+            clearCr(cr);
+            const [w, h] = area.get_surface_size();
+            const pal = this._bgPal ?? this._palette ?? DEFAULT_PALETTE;
+            const acc = vivid(pal[0]), acc2 = vivid(pal[1] ?? pal[0], 0.48);
+            this._drawMirrorBars(cr, this._vzMini, { x: 0, y: h * 0.16, w, h: h * 0.68 }, acc, acc2);
+        } catch (e) {
+            if (!this._miniErr) console.error('ytmusic: compact visualiser draw error:', e.message);
+            this._miniErr = true;
         } finally {
             cr.$dispose();
         }
@@ -1933,7 +2039,6 @@ class YTMusicIndicator extends PanelMenu.Button {
         const live = this._beatLive();
 
         if (this._hold && now > this._hold.until) this._releaseHold();      // waited long enough
-        this._panelEq.decay(dt);
         this._card.equalizer.decay?.(dt);
 
         // the song's own video: kept where the song is (a livestream plays at its live point)
@@ -1962,7 +2067,12 @@ class YTMusicIndicator extends PanelMenu.Button {
         // the video goes either into the pill or into the floating window
         const keep = this._canvasKeep(vid, now);
         const floatMode = this._config.videoPlace === 'float';
-        this._canvasOn = keep && !floatMode;
+        // paused (by you, not while a new song waits for its video): after a
+        // moment the bar goes back to the normal pill; play grows it again
+        if (this._player?.playbackStatus === 'Paused' && !this._hold) this._pausedAt ||= now;
+        else this._pausedAt = 0;
+        const pausedLong = this._pausedAt > 0 && now - this._pausedAt > 1e6;
+        this._canvasOn = keep && !floatMode && !pausedLong;
         const floatOn = this._float.update(dt, keep && floatMode && vid);
         this._popupVideo.update(dt, popup);
         if (popup) this._popupStage.queue_repaint();
@@ -1990,6 +2100,7 @@ class YTMusicIndicator extends PanelMenu.Button {
             this._canvasBar.visible = canvas;
             this._cTitleBox.visible = canvas && !this._cvYT;
             this._viz.visible = canvas;
+            if (!canvas) { this._closeK = 0; this._cClose.visible = false; this._cClose.opacity = 0; }
             if (!canvas) { this._ytOverlay.visible = false; this._ytOverlay.opacity = 0; this._ytK = 0; }
             // the video and its glow cover the whole pill: the normal background would peek out
             this._bg.visible = !canvas;
@@ -2032,6 +2143,7 @@ class YTMusicIndicator extends PanelMenu.Button {
                 if (this._yPlay.child.icon_name !== ic) this._yPlay.child.icon_name = ic;
             }
         } else this._ytK = 0;
+        if (canvas) this._stepHover(dt, ytv);
         const yk = Math.round(this._ytK * 20) / 20;
         this._pillVideo.update(dt, canvas, !canvas ? null : ytv
             ? { scrim: 0.6 * yk, prog: len > 0 ? Math.max(0, Math.min(1, pos / len)) : -1, progH: Math.round(2 + 2 * yk), progColor: [255, 0, 51], vib: 0.06, con: 0.04, blurB: 0 }
@@ -2040,17 +2152,22 @@ class YTMusicIndicator extends PanelMenu.Button {
         this._ytAmbient.update(this._pill, pillRadius(this._pill.height || 28),
             canvas && this._config.ambient !== false && vidOn && playing && this._video.hasFrame);
 
-        // bars as tall as the pill allows; they follow the real song when the beat link is live
-        this._panelEq.setBarHeight(Math.max(16, Math.min(44, (this._pill.height || 28) * 0.62)));
-        if (live && playing) {
-            this._panelEq.setLevels(this._bands.v, dt);
-            if (this.menu.isOpen) this._card.equalizer.setLevels(this._bands.v, dt);
-        }
+        // the card's bars follow the real song when the beat link is live
+        if (live && playing && this.menu.isOpen) this._card.equalizer.setLevels(this._bands.v, dt);
 
         // the full visualiser (normal pill) and the beat effects
         const fullViz = !this._canvasShown && this._fxCfg.visualizer === 'full' && !!this._player?.metadata;
         if (this._vizFull.visible !== fullViz) this._vizFull.visible = fullViz;
         const beatBusy = this._stepBeatFx(dt, playing);
+        // the compact visualiser (normal pill): the video pill's bars
+        const mini = !this._canvasShown && this._miniViz.visible && !!this._player?.metadata;
+        let miniBusy = false;
+        if (mini) {
+            this._stepViz(dt, playing, this._vzMini, this._miniViz.width || 0);
+            miniBusy = playing || this._vzMini.lv.some(v => v > 0.004) || this._vzMini.pk.some(v => v > 0.004);
+            this._mvAcc = (this._mvAcc ?? 0) + dt;
+            if (this._mvAcc >= 0.033 || !playing) { this._mvAcc = 0; this._miniViz.queue_repaint(); }
+        }
         if (fullViz) {
             this._fvAcc = (this._fvAcc ?? 0) + dt;
             if (this._fvAcc >= 0.033) { this._fvAcc = 0; this._vizFull.queue_repaint(); }
@@ -2077,7 +2194,7 @@ class YTMusicIndicator extends PanelMenu.Button {
             (playing && vidOn && this._video.busy) || this._pillVideo.alpha > 0 || this._popupVideo.alpha > 0 ||
             !!this._hold || this._ytAmbient.visible || floatOn ||
             ((fullViz || this._fxCfg.glow || this._fxCfg.shake || this._fxCfg.pulse) && (playing || beatBusy)) ||
-            (this._panelEq.visible && playing && live);
+            miniBusy || (this._canvasShown && this._closeK !== (this.hover ? 1 : 0));
     }
 
     // The background colours fade to a new song's over 0.8 s.
@@ -2139,7 +2256,7 @@ class YTMusicIndicator extends PanelMenu.Button {
         // the beat: the pill's edge lights up in the song's colour
         const gk = this._glowK ?? 0;
         if (gk > 0.01) {
-            const pal = this._palette ?? DEFAULT_PALETTE;
+            const pal = (this._canvasShown ? null : this._bgPal) ?? this._palette ?? DEFAULT_PALETTE;
             const c = vivid(pal[0], 0.66).map(v => v / 255);
             const ring = inset => squirclePath(cr, inset, inset, w - 2 * inset, h - 2 * inset, Math.max(0, R - inset / 1.9));
             for (const [inset, lw, a] of [[4, 8, 0.12], [2.5, 5, 0.22], [1.2, 2.4, 0.45], [0.6, 1.2, 0.8]]) {
@@ -2286,7 +2403,6 @@ class YTMusicIndicator extends PanelMenu.Button {
         // the progress line along the video's bottom: the song's colour, kept bright
         this._progColor = mix(a, [255, 255, 255], 0.3);
         this._panelArt.set_style(`border: 1px solid ${rgb(mix(a, [255, 255, 255], 0.3), 0.8)};`);
-        this._panelEq.setPalette(pal);
         this._panelProgress.setPalette(pal);
         if (this.menu.isOpen) this._card.setPalette(pal);
         else this._cardPalDirty = true;          // done when the menu opens
@@ -2542,7 +2658,6 @@ class YTMusicIndicator extends PanelMenu.Button {
             if (playing && this._beatLive()) return GLib.SOURCE_CONTINUE;
             this._idleTicks = playing ? 0 : this._idleTicks + 1;
             // Keep animating while playing; when paused, a few ticks to settle then rest.
-            if (this._idleTicks < 4) this._panelEq.tick(playing);
             if (this.menu.isOpen && (playing || this._idleTicks < 4 || this._menuJustOpened)) {
                 this._card.equalizer.tick(playing);
                 this._menuJustOpened = false;

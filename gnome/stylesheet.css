@@ -410,3 +410,34 @@
 .ytmusic-float-close:hover {
     background-color: rgba(255, 50, 60, 1);
 }
+
+/* ---- compact visualiser (normal pill): the video pill's mirrored bars ---- */
+.ytmusic-panel-miniviz {
+    width: 34px;
+    margin: 0 2px 0 1px;
+}
+
+/* ---- video in the bar: red close button, only while hovered ---- */
+.ytmusic-canvas-close {
+    color: #ffffff;
+    background-color: rgba(230, 30, 40, 0.92);
+    border-radius: 99px;
+    padding: 3px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+    transition-duration: 120ms;
+}
+
+.ytmusic-canvas-close:hover {
+    background-color: rgba(255, 50, 60, 1);
+    box-shadow: 0 0 8px rgba(255, 60, 70, 0.75);
+}
+
+/* hovered: the buttons and the title glow softly */
+.ytmusic-canvas-hot .ytmusic-canvas-btn {
+    icon-shadow: 0 0 6px rgba(255, 255, 255, 0.7);
+}
+
+.ytmusic-canvas-hot .ytmusic-canvas-title,
+.ytmusic-canvas-hot .ytmusic-canvas-artist {
+    text-shadow: 0 0 6px rgba(255, 255, 255, 0.55);
+}
