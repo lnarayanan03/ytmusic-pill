@@ -146,6 +146,9 @@ export class FloatPlayer {
         this._controls.push(prev, this._play, next, dock, this._slider);
         this._ui.add_child(bottom);
         this.actor.add_child(this._ui);
+        // the title and buttons sit UNDER the glass: the rain's drops bend
+        // them and catch the light on them, the mist veils them
+        this._drops.addOver(this._ui);
 
         this.actor.connect('button-press-event', (_a, ev) => this._press(ev, 'move'));
         this.actor.connect('motion-event', (_a, ev) => this._motion(ev));

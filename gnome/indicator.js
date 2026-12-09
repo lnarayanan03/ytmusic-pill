@@ -245,7 +245,7 @@ void main() {
     float m = 1.0;
     if (fl > 0.0) m *= smoothstep(0.0, fl, x);
     if (fr > 0.0) m *= smoothstep(w, w - fr, x);
-    cogl_color_out = c * m;
+    cogl_color_out = c * m * cogl_color_in.a;   // the parent's fade (a shader drops it otherwise)
 }
 `;
 
@@ -541,7 +541,12 @@ class ArtBox extends St.Bin {
             });
             return;
         }
-        this.child = imageActorFromPixbuf(pixbuf, this._size);
+        // the poster, and over it a pane that only shows under the glass
+        // setting (stylesheet: .ytmusic-glass .ytmusic-art-glass)
+        const box = new St.Widget({ layout_manager: new Clutter.BinLayout(), width: this._size, height: this._size });
+        box.add_child(imageActorFromPixbuf(pixbuf, this._size));
+        box.add_child(new St.Widget({ style_class: 'ytmusic-art-glass', x_expand: true, y_expand: true }));
+        this.child = box;
     }
 });
 
@@ -1003,8 +1008,43 @@ class YTMusicIndicator extends PanelMenu.Button {
         this._cClose.set({ visible: false, opacity: 0, x_expand: true, y_expand: true,
             x_align: Clutter.ActorAlign.END, y_align: Clutter.ActorAlign.START });
         this._closeK = 0;
+        // hover: a small brightness slider left of the close button; it
+        // dims the video alone (the title, buttons and glow stay as they are)
+        this._cBright = new St.BoxLayout({
+            style_class: 'ytmusic-canvas-bright', visible: false, opacity: 0, reactive: true,
+            x_expand: true, y_expand: true, x_align: Clutter.ActorAlign.END, y_align: Clutter.ActorAlign.START,
+        });
+        this._cBright.add_child(new St.Icon({
+            icon_name: 'display-brightness-symbolic', icon_size: 10, style_class: 'ytmusic-canvas-bright-icon',
+            y_align: Clutter.ActorAlign.CENTER,
+        }));
+        this._brightSlider = new Slider.Slider((this._settings.get_int('pill-brightness') - 30) / 70);
+        this._brightSlider.add_style_class_name('ytmusic-canvas-bright-slider');
+        this._brightSlider.y_align = Clutter.ActorAlign.CENTER;
+        this._brightSlider.accessible_name = 'Brightness of the video pill';
+        this._brightSlider.connect('notify::value', () => {
+            const pct = Math.round(30 + this._brightSlider.value * 70);
+            if (pct !== this._settings.get_int('pill-brightness')) this._settings.set_int('pill-brightness', pct);
+            this._applyBright();
+        });
+        this._cBright.add_child(this._brightSlider);
+        // a press here must not open the pill's menu
+        this._cBright.connect('button-press-event', () => Clutter.EVENT_STOP);
+        this._cBright.connect('button-release-event', () => Clutter.EVENT_STOP);
+        // on the picture only: the glass and the rain over it stay as they are
+        this._brightFx = [this._pillVideo.actor].map(a => {
+            const fx = new Clutter.BrightnessContrastEffect();
+            fx.enabled = false;
+            a.add_effect(fx);
+            return fx;
+        });
         pill.add_child(this._fx);
+        pill.add_child(this._cBright);
         pill.add_child(this._cClose);
+        // the title and buttons on the pill sit UNDER the glass too: the
+        // rain's drops bend them and catch the light on them, the mist veils them
+        for (const a of [this._canvasBar, this._cTitleBox, this._ytOverlay, this._cClose])
+            this._pillDrops.addOver(a);
         // our own hover glow, drawn on the pill's own rounded shape
         this.connect('notify::hover', () => {
             this._fxDirty = true;
@@ -1526,6 +1566,20 @@ class YTMusicIndicator extends PanelMenu.Button {
         }
     }
 
+    // the video pill's brightness (setting pill-brightness): the video alone
+    // darkened; nothing done at 100% or on the plain pill
+    _applyBright(canvas = this._canvasShown) {
+        const pct = this._settings.get_int('pill-brightness');
+        const on = !!canvas && pct < 100;
+        for (const fx of this._brightFx) if (fx.enabled !== on) fx.enabled = on;
+        if (on && this._brightPct !== pct) {
+            this._brightPct = pct;
+            const b = pct / 100 - 1;
+            for (const fx of this._brightFx) fx.set_brightness_full(b, b, b);
+        }
+        if (!on) this._brightPct = undefined;
+    }
+
     // The video pill under the pointer: its buttons, title and small
     // visualiser come up from a slight dim and get a soft glow, and the red
     // close button shows in the top-right corner (hidden otherwise).
@@ -1536,8 +1590,11 @@ class YTMusicIndicator extends PanelMenu.Button {
         const k = this._closeK;
         const op = Math.round(255 * k);
         if (this._cClose.opacity !== op) this._cClose.opacity = op;
+        if (this._cBright.opacity !== op) this._cBright.opacity = op;
         const vis = k > 0.02;
         if (this._cClose.visible !== vis) this._cClose.visible = vis;
+        if (this._cBright.visible !== vis) this._cBright.visible = vis;
+        this._applyBright();
         if (vis) {
             // inside the rounded corner, clear of the curve
             const sf = St.ThemeContext.get_for_stage(global.stage).scale_factor || 1;
@@ -1547,6 +1604,14 @@ class YTMusicIndicator extends PanelMenu.Button {
             if (key !== this._closeKey) {
                 this._closeKey = key;
                 this._cClose.set_style(`margin-top: ${m}px; margin-right: ${Math.round(m * 1.1)}px;`);
+            }
+            // the brightness slider: same height, just left of the close button
+            const cw = Math.round((this._cClose.width || 16 * sf) / sf);
+            const ch = Math.round((this._cClose.height || 16 * sf) / sf);
+            const bkey = `${m}|${cw}|${ch}`;
+            if (bkey !== this._brightKey) {
+                this._brightKey = bkey;
+                this._cBright.set_style(`margin-top: ${m}px; margin-right: ${Math.round(m * 1.1) + cw + 5}px; height: ${ch}px;`);
             }
         }
         // youtube.com has its own hover controls on the video: no dimming
@@ -1567,6 +1632,10 @@ class YTMusicIndicator extends PanelMenu.Button {
     // video's shader draws (video.js, canvas mode), melting into the tail.
     _readLook() {
         this._glassOn = this._settings.get_boolean('glass');
+        // the plain pill gets the glass finish too (no rain there): its
+        // buttons, the title and the poster each a small pane of glass
+        if (this._glassOn) this._pillContent?.add_style_class_name('ytmusic-glass');
+        else this._pillContent?.remove_style_class_name('ytmusic-glass');
         this._dropsOn = this._settings.get_boolean('condensation');
         this._rainGrow = this._settings.get_string('rain-strength');
     }
@@ -2188,7 +2257,8 @@ class YTMusicIndicator extends PanelMenu.Button {
             this._canvasBar.visible = canvas;
             this._cTitleBox.visible = canvas && !this._cvYT;
             this._viz.visible = canvas;
-            if (!canvas) { this._closeK = 0; this._cClose.visible = false; this._cClose.opacity = 0; }
+            if (!canvas) { this._closeK = 0; this._cClose.visible = false; this._cClose.opacity = 0; this._cBright.visible = false; this._cBright.opacity = 0; }
+            this._applyBright(canvas);
             if (!canvas) { this._ytOverlay.visible = false; this._ytOverlay.opacity = 0; this._ytK = 0; }
             // the video and its glow cover the whole pill: the normal background would peek out
             this._bg.visible = !canvas;

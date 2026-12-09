@@ -76,6 +76,11 @@
       <default>true</default>
       <summary>Hide the floating video window while the song is paused</summary>
     </key>
+    <key name="pill-brightness" type="i">
+      <default>100</default>
+      <range min="30" max="100"/>
+      <summary>How bright the video pill is (percent)</summary>
+    </key>
     <key name="float-opacity" type="i">
       <default>100</default>
       <range min="20" max="100"/>

@@ -6,7 +6,7 @@ light, a live visualiser that follows the beat, and playback controls. It works
 with YouTube Music and YouTube, and with Spotify or any other player that shows
 up in GNOME's media controls.
 
-**Version 2.0.0** · GNOME Shell 45–48 · Linux only
+**Version 2.1.0** · GNOME Shell 45–48 · Linux only
 
 > **Windows and macOS: not available yet.** YT Music Pill is a GNOME Shell
 > extension, so it runs only on Linux desktops that use GNOME (Ubuntu, Fedora,
@@ -27,6 +27,7 @@ up in GNOME's media controls.
 - [Troubleshooting](#troubleshooting)
 - [How it works](#how-it-works)
 - [Privacy](#privacy)
+- [What's new in 2.1.0](#whats-new-in-210)
 - [What's new in 2.0.0](#whats-new-in-200)
 
 ---
@@ -327,6 +328,23 @@ Everything runs on your computer. The browser extension sends only numbers
 For other apps, the pill reads only sound *levels* from the output and never
 from the microphone. It doesn't record or save any audio, and it has no
 accounts and no telemetry.
+
+## What's new in 2.1.0
+
+- **Black bars** are cut about a second after a video starts (was up to 10
+  seconds, or never). Each side is judged on its own, so a dark picture at the
+  bottom no longer hides a clear bar at the top. Videos without bars are left
+  alone.
+- **Controls under the glass**: on the top-bar video and the floating window the
+  controls now sit under the glass, so drops bend and light them and the mist
+  veils them, softly enough to stay readable.
+- **Glass finish on the plain pill**: the buttons, the title box and the cover
+  get glass panes (no rain on the plain pill).
+- **Video brightness**: hover the top-bar video and use the new slider next to
+  the close button to dim only the video (30–100%). The glass and rain stay as
+  they are.
+- Fixed: a scrolling title didn't dim with the other controls when the pointer
+  left the pill.
 
 ## What's new in 2.0.0
 

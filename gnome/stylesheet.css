@@ -432,3 +432,78 @@
 .ytmusic-canvas-hot .ytmusic-canvas-artist {
     text-shadow: 0 0 4px rgba(255, 255, 255, 0.2);
 }
+
+/* ---- glass finish on the plain pill (setting "glass"): the buttons,
+   the title and the poster each a small pane of glass ---- */
+.ytmusic-pill-content.ytmusic-glass .ytmusic-panel-text {
+    padding: 1px 8px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background-gradient-direction: vertical;
+    background-gradient-start: rgba(255, 255, 255, 0.11);
+    background-gradient-end: rgba(255, 255, 255, 0.02);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.ytmusic-pill-content.ytmusic-glass .ytmusic-art-glass {
+    border-radius: 5px;
+    border: 1px solid rgba(255, 255, 255, 0.30);
+    background-gradient-direction: vertical;
+    background-gradient-start: rgba(255, 255, 255, 0.24);
+    background-gradient-end: rgba(255, 255, 255, 0.0);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* the buttons:
+   a small pane each: frosted fill brighter at the top, a thin bright rim,
+   a highlight along the top edge; same size as without (1px rim + 3px) */
+.ytmusic-pill-content.ytmusic-glass .ytmusic-panel-btn {
+    padding: 3px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.20);
+    background-gradient-direction: vertical;
+    background-gradient-start: rgba(255, 255, 255, 0.14);
+    background-gradient-end: rgba(255, 255, 255, 0.03);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    icon-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.ytmusic-pill-content.ytmusic-glass .ytmusic-panel-btn:hover {
+    border-color: rgba(255, 255, 255, 0.38);
+    background-gradient-start: rgba(255, 255, 255, 0.26);
+    background-gradient-end: rgba(255, 255, 255, 0.08);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.ytmusic-pill-content.ytmusic-glass .ytmusic-panel-btn:active {
+    background-gradient-start: rgba(255, 255, 255, 0.08);
+    background-gradient-end: rgba(255, 255, 255, 0.18);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+.ytmusic-pill-content.ytmusic-glass .ytmusic-panel-play {
+    background-gradient-start: rgba(255, 255, 255, 0.22);
+    background-gradient-end: rgba(255, 255, 255, 0.07);
+}
+
+/* the video pill's brightness slider (on hover, left of the close button) */
+.ytmusic-canvas-bright {
+    spacing: 4px;
+    padding: 0 7px;
+    border-radius: 99px;
+    background-color: rgba(0, 0, 0, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.ytmusic-canvas-bright-icon {
+    color: rgba(255, 255, 255, 0.9);
+}
+
+.ytmusic-canvas-bright-slider {
+    width: 56px;
+    -barlevel-height: 3px;
+    -slider-handle-radius: 5px;
+    -barlevel-active-background-color: #ffffff;
+    -barlevel-background-color: rgba(255, 255, 255, 0.3);
+}

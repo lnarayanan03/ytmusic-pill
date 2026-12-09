@@ -480,6 +480,11 @@ uniform float pad;      // 1: Clutter padded the offscreen buffer (2 units top/l
 uniform float vx0;      // the picture's span across this actor (units): x start
 uniform float vvw;      //   and width (the pill's tail beside it has no picture)
 uniform float seed;
+uniform float over;     // 1: drawn on a layer of controls (title, buttons) under the glass
+uniform float cw;       //   that layer's size (units)
+uniform float ch;
+uniform float ox;       //   and where it sits on the glass (units)
+uniform float oy;
 ${SD_FN}
 #define S(a, b, x) smoothstep(a, b, x)
 float cdist(vec2 p, vec2 c, float r, vec2 dir, float d0) {
@@ -628,9 +633,31 @@ vec3 pic(vec2 p) {
     return out_ > 0.0 ? rgb * mix(0.8, 0.45, S(0.0, 0.6 * h, out_)) : rgb;
 }
 
+// the controls' layer at a point of it (units), premultiplied
+vec4 ctl(vec2 q) {
+    vec2 s = pad > 0.5 ? (q + 2.0) / vec2(cw + 3.0, ch + 3.0) : q / vec2(cw, ch);
+    return texture2D(tex, clamp(s, 0.0, 1.0));
+}
+
 void main() {
     vec2 uv = cogl_tex_coord_in[0].st;
-    vec2 p = pad > 0.5 ? uv * vec2(w + 3.0, h + 3.0) - 2.0 : uv * vec2(w, h);
+    vec2 p, pc = vec2(0.0);
+    vec4 base = vec4(0.0);
+    if (over > 0.5) {
+        // a layer of controls: the same glass, so the same drops at the
+        // same places; the controls are seen THROUGH them
+        pc = pad > 0.5 ? uv * vec2(cw + 3.0, ch + 3.0) - 2.0 : uv * vec2(cw, ch);
+        base = texture2D(tex, uv);
+        p = pc + vec2(ox, oy);
+        if (base.a <= 0.002 && texture2D(tex, clamp(uv + vec2(0.0, 0.02), 0.0, 1.0)).a <= 0.002
+                && texture2D(tex, clamp(uv - vec2(0.0, 0.02), 0.0, 1.0)).a <= 0.002) {
+            cogl_color_out = base * cogl_color_in.a;    // nothing near to bend
+            return;
+        }
+        if (p.x < 0.0 || p.y < 0.0 || p.x > w || p.y > h) { cogl_color_out = base * cogl_color_in.a; return; }
+    } else {
+        p = pad > 0.5 ? uv * vec2(w + 3.0, h + 3.0) - 2.0 : uv * vec2(w, h);
+    }
     float e = min(p.y, h - p.y);
     if (fadeL < 0.5) e = min(e, p.x);
     if (fadeR < 0.5) e = min(e, w - p.x);
@@ -642,7 +669,7 @@ void main() {
     if (fadeR >= 0.5) aa *= S(w, w - fadeR, p.x);
     if (fadeL >= 0.5) aa *= S(0.0, fadeL, p.x);
     aa *= alpha * amt * mix(0.6, 1.0, level);   // a barely-there start
-    if (aa <= 0.002) { cogl_color_out = vec4(0.0); return; }
+    if (aa <= 0.002) { cogl_color_out = over > 0.5 ? base * cogl_color_in.a : vec4(0.0); return; }
 
     vec2 hv = vec2(p.x, h - p.y) / unit;
     vec3 c = water(hv);
@@ -662,6 +689,31 @@ void main() {
     float patch_ = 0.65 + 0.35 * vnoise(hv * 6.0 + seed) + 0.15 * (vnoise(hv * 17.0 - seed) - 0.5);
     float fog = (0.06 + 0.3 * S(0.0, 1.0, wm)) * mix(0.1, 1.0, level) * patch_;
     fog *= (1.0 - clr) * (1.0 - drop) * (1.0 - 0.7 * wet) * mix(0.4, 1.0, inPic);
+    if (over > 0.5) {
+        // the controls under the glass: the mist in front softens and veils
+        // them, a drop bends them like a lens and its light plays on them
+        // (bright where it catches the light, darker round its rim), a
+        // fresh trail leaves them clear with a faint wet sheen
+        vec4 o = base;
+        if (fog > 0.003) {
+            vec4 bl = (ctl(pc + vec2(1.5, 0.0)) + ctl(pc - vec2(1.5, 0.0)) + ctl(pc + vec2(0.0, 1.5)) + ctl(pc - vec2(0.0, 1.5))) * 0.25;
+            o = mix(o, bl, clamp(fog * 1.4, 0.0, 0.5));
+            o *= 1.0 - clamp(fog * 0.55, 0.0, 0.22);
+        }
+        if (drop > 0.002) {
+            float sl = clamp(length(ns) * 28.0, 0.0, 1.0);
+            vec2 dir = length(ns) > 1e-5 ? normalize(ns) : vec2(0.0);
+            float spec = pow(max(0.0, dot(dir, vec2(0.7071, 0.7071))), 4.0) * S(0.15, 0.7, sl);
+            float rim = S(0.45, 1.0, sl);
+            vec4 rf = ctl(pc + ns * unit * 1.2);
+            rf.rgb = rf.rgb * (1.0 - 0.35 * rim) * (1.0 + 0.2 * (1.0 - sl)) + vec3(0.9) * spec * rf.a;
+            rf.rgb = min(rf.rgb, vec3(rf.a));
+            o = mix(o, rf, clamp(drop * 1.15, 0.0, 1.0));
+        }
+        if (wet > 0.01) o.rgb = min(o.rgb + o.a * wet * 0.1, vec3(o.a));
+        cogl_color_out = mix(base, o, clamp(aa, 0.0, 1.0)) * cogl_color_in.a;
+        return;
+    }
     vec3 col = vec3(0.0);
     float a = 0.0;
     if (fog > 0.003) {
@@ -746,6 +798,51 @@ export class WaterDrops {
 
     get visible() { return this.actor.visible; }
 
+    // Controls (a title, buttons) drawn over the glass: put them UNDER it.
+    // Each gets the same rain, at the same places, drawn on the controls
+    // themselves (bent by the drops, veiled by the mist). The actor may be
+    // any size and place inside the glass's own box.
+    addOver(actor) {
+        if (!this.ok) return;
+        try {
+            const fx = new Clutter.ShaderEffect({ shader_type: Clutter.ShaderType.FRAGMENT_SHADER });
+            fx.set_shader_source(WATER_SHADER);
+            fx.set_uniform_value('tex', 0);
+            fx.set_uniform_value('over', f(1));
+            fx.enabled = false;
+            actor.add_effect(fx);
+            (this._over ??= []).push({ actor, fx });
+        } catch (e) {
+            console.warn('ytmusic: controls under the glass unavailable:', e.message);
+        }
+    }
+
+    _offOver() {
+        for (const o of this._over ?? []) if (o.fx.enabled) o.fx.enabled = false;
+    }
+
+    // the same rain on the controls' layers (vals: the glass's own uniforms)
+    _stepOver(vals) {
+        if (!this._over) return;
+        const [gx, gy] = this.actor.get_transformed_position();
+        // stage pixels -> the glass's units (1 unless it is being scaled)
+        const k = this.actor.width / Math.max(1, this.actor.get_transformed_size()[0]) || 1;
+        for (const o of this._over) {
+            const a = o.actor;
+            const box = a.get_allocation_box();
+            const cw = Math.round(box.get_width()), ch = Math.round(box.get_height());
+            if (!a.visible || cw < 2 || ch < 2) { if (o.fx.enabled) o.fx.enabled = false; continue; }
+            if (!o.fx.enabled) o.fx.enabled = true;
+            const [ax, ay] = a.get_transformed_position();
+            for (const [n, v] of vals) o.fx.set_uniform_value(n, f(v));
+            o.fx.set_uniform_value('cw', f(cw));
+            o.fx.set_uniform_value('ch', f(ch));
+            o.fx.set_uniform_value('ox', f((ax - gx) * k));
+            o.fx.set_uniform_value('oy', f((ay - gy) * k));
+            o.fx.queue_repaint();
+        }
+    }
+
     // a new song: the glass is wiped and the rain builds up again
     restart() {
         this._wipe = { at: GLib.get_monotonic_time(), lv: this._lv ?? 0 };
@@ -761,7 +858,7 @@ export class WaterDrops {
     update(on, g) {
         on = this.ok && on && !!g && (!this._view || this._view.actor.visible);
         if (this.actor.visible !== on) this.actor.visible = on;
-        if (!on) return;
+        if (!on) { this._offOver(); return; }
         const va = this._view?.actor;
         if (va && g.full) {
             // the whole pill, the tail beside the video included
@@ -773,14 +870,15 @@ export class WaterDrops {
         }
         const box = (va && !g.full ? va : this.actor).get_allocation_box();
         const w = Math.round(box.get_width()), h = Math.round(box.get_height());
-        if (w < 4 || h < 4) return;
+        if (w < 4 || h < 4) { this._offOver(); return; }
         const sf = St.ThemeContext.get_for_stage(global.stage).scale_factor || 1;
         // the rain's size: as the original on a window, kept from getting
         // huge on a big one or microscopic on the top bar
         const unit = g.unit ?? Math.max(200 * sf, Math.min(340 * sf, h));
         const t = ((GLib.get_monotonic_time() - this._t0) / 1e6) % 3600;
         const a = (g.alpha ?? 1) * (this._view?.alpha ?? 1);
-        const u = (n, v) => this._fx.set_uniform_value(n, f(v));
+        const vals = [];
+        const u = (n, v) => { this._fx.set_uniform_value(n, f(v)); vals.push([n, v]); };
         u('w', w); u('h', h);
         u('rTL', g.r[0]); u('rTR', g.r[1]); u('rBR', g.r[2]); u('rBL', g.r[3]);
         u('fadeR', g.fadeR ?? 0); u('fadeL', g.fadeL ?? 0);
@@ -820,9 +918,17 @@ export class WaterDrops {
         u('level', lv);
         if (wipe < 0.999) u('alpha', Math.max(0, Math.min(1, a * wipe)));
         this._fx.queue_repaint();
+        // the controls: the glass's own fade (the picture fading out under
+        // the see-through slider is not theirs to follow)
+        const ao = Math.max(0, Math.min(1, (g.alpha ?? 1) * wipe));
+        this._stepOver(vals.filter(([n]) => n !== 'alpha').concat([['alpha', ao]]));
     }
 
     destroy() {
+        for (const o of this._over ?? []) {
+            try { o.actor.remove_effect(o.fx); } catch (_e) {}
+        }
+        this._over = null;
         this.actor.destroy();
     }
 }

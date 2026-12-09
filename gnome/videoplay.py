@@ -545,11 +545,11 @@ SINK = ("videocrop name=crop ! videoscale method=lanczos sharpen=0.0 sharpness=0
         "appsink name=sink sync=false max-buffers=4 drop=false emit-signals=false")
 
 
-# letterbox check: a look every BAR_EVERY frames (~0.75 s at 24 fps) from
-# BAR_FIRST on, until BAR_NEED looks counted (dark / logo frames are skipped,
-# not counted) or BAR_LAST is reached; per side, the smallest look wins
+# letterbox check: a look every BAR_EVERY frames (~0.25 s at 24 fps) from
+# BAR_FIRST on, until a side has BAR_NEED sure looks (picture lit right inside
+# its bar) or BAR_LAST is reached; per side, the smallest look wins
 BAR_FIRST = 10
-BAR_EVERY = 18
+BAR_EVERY = 6
 BAR_LAST = 2880
 BAR_NEED = 4
 BAR_DARK = 30          # brightest channel below this = black (bars carry JPEG noise)
@@ -939,10 +939,10 @@ class Player:
         # few rows inside the picture (the first row after a bar is a soft,
         # half-dark edge from the video's compression)
         inset = max(2, h // 40)
-        if top and lit_share(min(h - 1, top + inset)) < 0.45:
-            return
-        if bot and lit_share(max(0, h - 1 - bot - inset)) < 0.45:
-            return
+        # each side judged on its own: a dark lower half must not throw away
+        # a clear top bar (that left the bars in for many seconds, or for good)
+        sure_t = not top or lit_share(min(h - 1, top + inset)) >= 0.45
+        sure_b = not bot or lit_share(max(0, h - 1 - bot - inset)) >= 0.45
         cut0, kept = self.cut if hasattr(self, "cut") else (0, self.src[1])
         cutb = self.src[1] - cut0 - kept
         k = kept / h
@@ -952,13 +952,29 @@ class Player:
             return already + int(rows * k) if rows else cur
         look = (side(top, cut0, self.bars[0]), side(bot, cutb, self.bars[1]))
         looks = self.__dict__.setdefault("bar_looks", [])
-        looks.append(look)
-        if len(looks) < BAR_NEED and not (self.sent + BAR_EVERY > BAR_LAST and len(looks) >= 2):
+        looks.append((look, sure_t, sure_b))
+        st = [v[0][0] for v in looks if v[1]]
+        sb = [v[0][1] for v in looks if v[2]]
+        late = self.sent + BAR_EVERY > BAR_LAST
+        if len(st) < BAR_NEED and len(sb) < BAR_NEED and not (late and len(looks) >= 2):
             return
         self.bars_fixed = True
-        want = (min(v[0] for v in looks), min(v[1] for v in looks))
-        if want[0] > self.bars[0] or want[1] > self.bars[1]:
-            self.bars = (max(want[0], self.bars[0]), max(want[1], self.bars[1]))
+        raw_t = min(v[0][0] for v in looks)
+        raw_b = min(v[0][1] for v in looks)
+        want_t = min(st) if len(st) >= 2 else None
+        want_b = min(sb) if len(sb) >= 2 else None
+        # a side never sure (a dark picture beside it): a letterbox is the same
+        # top and bottom, so when that side was dark at least as deep as the
+        # sure side's bar in every look, it gets the same bar (only black is
+        # cut); else that side is left as it is
+        def match(a, b):
+            return b is not None and a > 0 and a >= b - max(2, b * 0.15)
+        if want_t is None:
+            want_t = min(raw_t, want_b) if match(raw_t, want_b) else self.bars[0]
+        if want_b is None:
+            want_b = min(raw_b, want_t) if match(raw_b, want_t) else self.bars[1]
+        if want_t > self.bars[0] or want_b > self.bars[1]:
+            self.bars = (max(want_t, self.bars[0]), max(want_b, self.bars[1]))
             self.reshape = True
 
     def emit_frame(self, s):
