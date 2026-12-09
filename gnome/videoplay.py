@@ -545,13 +545,15 @@ SINK = ("videocrop name=crop ! videoscale method=lanczos sharpen=0.0 sharpness=0
         "appsink name=sink sync=false max-buffers=4 drop=false emit-signals=false")
 
 
-# letterbox check: a look every BAR_EVERY frames (~2 s at 24 fps) from
+# letterbox check: a look every BAR_EVERY frames (~0.75 s at 24 fps) from
 # BAR_FIRST on, until BAR_NEED looks counted (dark / logo frames are skipped,
-# not counted) or BAR_LAST is reached; the smallest look wins
-BAR_FIRST = 36
-BAR_EVERY = 48
+# not counted) or BAR_LAST is reached; per side, the smallest look wins
+BAR_FIRST = 10
+BAR_EVERY = 18
 BAR_LAST = 2880
 BAR_NEED = 4
+BAR_DARK = 30          # brightest channel below this = black (bars carry JPEG noise)
+BAR_ROW = 0.9          # share of a row that must be black (subtitles/logos on a bar)
 
 
 def size_caps(w, h):
@@ -572,8 +574,8 @@ class Player:
         self.width = width
         self.height = height
         self.src = None             # the decoded picture's size (before crop/scale)
-        self.bars = 0               # letterbox bar height, source rows (each side)
-        self.bars_fixed = False     # bars measured (two looks agreed): kept for the song
+        self.bars = (0, 0)          # letterbox bars, source rows: (top, bottom)
+        self.bars_fixed = False     # bars measured (looks agreed): kept for the song
         self.reshape = False        # size changed: crop/caps to set again
         self.sent = 0               # frames put out (bar checks at a few points)
         self.crop = self.caps = None
@@ -869,10 +871,10 @@ class Player:
         if not self.src or not self.crop:
             return
         sw, sh = self.src
-        bar = min(self.bars, sh // 4)
-        ah = sh - 2 * bar
+        bt, bb = (min(x, sh // 4) for x in self.bars)
+        ah = max(1, sh - bt - bb)
         l = r = 0
-        t = b = bar
+        t, b = bt, bb
         if self.height:
             A = self.width / self.height
             if sw / ah > A:
@@ -893,24 +895,33 @@ class Player:
         status(state="aspect", aspect=round(sw / max(1, ah), 4))
 
     def _check_bars(self, data, w, h, stride):
-        """Near-black rows at top and bottom of the frame put out = letterbox
-        bars still in it: cut them off at the source (the thinner side wins,
-        so a dark scene is not cut lopsided).
+        """Black rows at the top and bottom of the frame put out = letterbox
+        bars still in it: cut them off at the source, each side on its own
+        (some videos have a bar only at the top, or subtitles on one bar).
+
+        The frame put out may already be cut from the middle (a wide pill):
+        then the bar seen is only what is left of it, and the real bar is
+        what was cut already plus that (counting only what was seen left the
+        crop where it was: the bars stayed).
 
         Real bars are there in every frame; a dark scene only sometimes. So
-        the bars are looked for at several moments spread over the first
-        ~2 min (a look every BAR_EVERY frames) and only the SMALLEST look counts. Two looks a
-        second apart in a dark intro used to agree on "bars", and the picture
-        stayed zoomed for the whole song. Decided once, then kept (no jumps)."""
+        a few looks are taken over the first seconds, a look must have lit
+        picture right inside its bar, and per side the SMALLEST look counts.
+        Decided once, then kept (no jumps)."""
         if not self.src or h < 8 or self.bars_fixed:
             return
-        step = max(1, w // 48)
+        step = max(1, w // 64)
+        idx = range(0, w * 3 - 2, 3 * step)
+        n = len(idx)
+        if not n:
+            return
+
+        def lit_share(y):
+            row = data[y * stride:y * stride + w * 3]
+            return sum(1 for i in idx if max(row[i], row[i + 1], row[i + 2]) >= BAR_DARK) / n
 
         def dark(y):
-            row = data[y * stride:y * stride + w * 3]
-            px = row[0::3 * step], row[1::3 * step], row[2::3 * step]
-            n = len(px[0])
-            return n and max(max(px[0]), max(px[1]), max(px[2])) < 22
+            return lit_share(y) <= 1 - BAR_ROW
         top = 0
         while top < h // 3 and dark(top):
             top += 1
@@ -920,36 +931,34 @@ class Player:
         # a black (or nearly black) frame says nothing about bars: skip it
         if top >= h // 3 or bot >= h // 3:
             return
-        rows = min(top, bot)
-        if rows < max(2, h * 0.03):
-            rows = 0
-        else:
-            # a real bar ends where the picture starts, and the picture fills
-            # the width; a logo on a black screen lights only the middle. A row
-            # next to the "bar" that is not lit across most of the width says
-            # nothing: skip this look
-            # (looked at a few rows inside the picture: the first row after a
-            # bar is a soft, half-dark edge from the video's compression)
-            inset = max(2, h // 40)
+        small = max(2, h * 0.02)
+        top = 0 if top < small else top
+        bot = 0 if bot < small else bot
+        # a real bar ends where the picture starts, and the picture fills the
+        # width; a logo on a black screen lights only the middle. Looked at a
+        # few rows inside the picture (the first row after a bar is a soft,
+        # half-dark edge from the video's compression)
+        inset = max(2, h // 40)
+        if top and lit_share(min(h - 1, top + inset)) < 0.45:
+            return
+        if bot and lit_share(max(0, h - 1 - bot - inset)) < 0.45:
+            return
+        cut0, kept = self.cut if hasattr(self, "cut") else (0, self.src[1])
+        cutb = self.src[1] - cut0 - kept
+        k = kept / h
 
-            def lit(y):
-                row = data[y * stride:y * stride + w * 3]
-                n = len(row[0::3 * step])
-                on = sum(1 for i in range(0, w * 3, 3 * step) if max(row[i], row[i + 1], row[i + 2]) >= 22)
-                return n and on >= 0.45 * n
-            # one lit side is enough (a night sky above, a lit street below)
-            if not (lit(min(h - 1, top + inset)) or lit(max(0, h - 1 - bot - inset))):
-                return
+        # a side with no black seen: its bar (if any) is already cut away
+        def side(rows, already, cur):
+            return already + int(rows * k) if rows else cur
+        look = (side(top, cut0, self.bars[0]), side(bot, cutb, self.bars[1]))
         looks = self.__dict__.setdefault("bar_looks", [])
-        looks.append(rows)
+        looks.append(look)
         if len(looks) < BAR_NEED and not (self.sent + BAR_EVERY > BAR_LAST and len(looks) >= 2):
             return
         self.bars_fixed = True
-        rows = min(looks)
-        kept = self.cut[1] if hasattr(self, "cut") else self.src[1]
-        add = int(rows * kept / h)
-        if add > 0:
-            self.bars += add
+        want = (min(v[0] for v in looks), min(v[1] for v in looks))
+        if want[0] > self.bars[0] or want[1] > self.bars[1]:
+            self.bars = (max(want[0], self.bars[0]), max(want[1], self.bars[1]))
             self.reshape = True
 
     def emit_frame(self, s):

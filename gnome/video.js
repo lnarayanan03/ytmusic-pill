@@ -84,6 +84,8 @@ uniform float pb;
 uniform float vib;      // > 0: more colour (saturation boost)
 uniform float con;      // 0..1: a gentle S-curve (punchier contrast)
 uniform float blurB;    // > 0: this fraction at the bottom goes soft (blurred, a little darker)
+uniform float pad;      // 1: the offscreen buffer is padded (2 units top/left, 1 bottom/right,
+                        // Clutter's enlarge_for_effects): map to the actor's own box
 
 float hash(vec2 p) {
     return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
@@ -101,13 +103,27 @@ float corner(vec2 p, vec2 c, float r, vec2 dir) {
     return clamp((r - n) / 1.4 + 0.5, 0.0, 1.0);
 }
 
+// actor box (0..1) -> where that is in the (maybe padded) buffer
+vec2 buf(vec2 s) {
+    if (pad < 0.5) return s;
+    return (s * vec2(w, h) + 2.0) / vec2(w + 3.0, h + 3.0);
+}
+
 void main() {
     vec2 uv = cogl_tex_coord_in[0].st;
+    float inside = 1.0;
+    if (pad > 0.5) {
+        vec2 P = uv * vec2(w + 3.0, h + 3.0) - 2.0;
+        inside = clamp(P.x / 1.4 + 0.5, 0.0, 1.0) * clamp((w - P.x) / 1.4 + 0.5, 0.0, 1.0)
+            * clamp(P.y / 1.4 + 0.5, 0.0, 1.0) * clamp((h - P.y) / 1.4 + 0.5, 0.0, 1.0);
+        if (inside <= 0.0) { cogl_color_out = vec4(0.0); return; }
+        uv = P / vec2(w, h);
+    }
     vec2 p = uv * vec2(w, h);
     // the frame's outermost rows/columns are often dark (encoder edge, a
     // sliver of letterbox): zoom in a hair so they never show as a black line
-    vec2 st = vec2(0.012, 0.022) + uv * vec2(0.976, 0.956);
-    vec4 c = texture2D(tex, st);
+    vec2 st = vec2(0.012, 0.022) + clamp(uv, 0.0, 1.0) * vec2(0.976, 0.956);
+    vec4 c = texture2D(tex, buf(st));
     if (blurB > 0.0) {
         float k = smoothstep(1.0 - blurB, 1.0, uv.y);
         if (k > 0.0) {
@@ -117,7 +133,7 @@ void main() {
             for (int i = -2; i <= 2; i++)
                 for (int j = -2; j <= 2; j++) {
                     float wt = exp(-0.25 * float(i * i + j * j));
-                    b += wt * texture2D(tex, clamp(st + vec2(float(i), float(j)) * r, vec2(0.015), vec2(0.985))).rgb;
+                    b += wt * texture2D(tex, buf(clamp(st + vec2(float(i), float(j)) * r, vec2(0.015), vec2(0.985)))).rgb;
                     ws += wt;
                 }
             c.rgb = mix(c.rgb, b / ws, k) * (1.0 - 0.3 * k * k);
@@ -150,7 +166,7 @@ void main() {
     if (fadeR > 0.0) m *= smoothstep(w, w - fadeR, p.x);
     if (fadeL > 0.0) m *= smoothstep(0.0, fadeL, p.x);
     if (fadeT > 0.0) m *= smoothstep(0.0, fadeT, p.y);
-    m *= alpha;
+    m *= alpha * inside;
     c.rgb += (hash(gl_FragCoord.xy) - 0.5) / 255.0;      // dither: smooth dark gradients (scrim, fades)
     cogl_color_out = vec4(c.rgb * m, m);
 }
@@ -200,6 +216,7 @@ uniform float a17;
 // 1 = the right tail is a blurred REFLECTION of the video (setting
 // tailStyle 'reflection'); 0 = the soft ambient colours above (default)
 uniform float refl;
+uniform float pad;      // 1: the offscreen buffer is padded (2 units top/left, 1 bottom/right)
 
 // folds a coordinate back into [lo, hi] (mirror, not clamp): a clamp piles
 // the frame's dark outermost column/row into the blur as a black line
@@ -230,8 +247,21 @@ float corner(vec2 p, vec2 c, float r, vec2 dir) {
     return clamp((r - n) / 1.4 + 0.5, 0.0, 1.0);
 }
 
+// actor box (0..1) -> where that is in the (maybe padded) buffer
+vec2 buf(vec2 s) {
+    if (pad < 0.5) return s;
+    return (s * vec2(w, h) + 2.0) / vec2(w + 3.0, h + 3.0);
+}
+
 void main() {
     vec2 uv = cogl_tex_coord_in[0].st;
+    if (pad > 0.5) {
+        // Clutter padded the buffer: map back to the actor's own box, and
+        // nothing outside it (it showed past the pill's rim)
+        vec2 P = uv * vec2(w + 3.0, h + 3.0) - 2.0;
+        if (P.x < 0.0 || P.y < 0.0 || P.x > w || P.y > h) { cogl_color_out = vec4(0.0); return; }
+        uv = P / vec2(w, h);
+    }
     vec2 p = uv * vec2(w, h);
     // under the fully opaque part of the video nothing of this layer can be
     // seen: skip the 77-tap blur there (about half the pill in Maximum)
@@ -321,7 +351,7 @@ void main() {
             // folding further in mirrored a thin strip twice = a bulge line at the seam
             q = rt ? vec2(fold(q.x, 0.012, 0.988), fold(q.y, 0.022, 0.978))
                    : clamp(q, vec2(0.02, 0.03), vec2(0.98, 0.97));
-            acc += wt * texture2D(tex, q).rgb;
+            acc += wt * texture2D(tex, buf(q)).rgb;
             wsum += wt;
         }
     }
@@ -782,14 +812,15 @@ export class VideoFeed {
         // close together in a dark intro zoomed the whole song).
         const sz = pix.get_width() * 10000 + pix.get_height();
         if (sz !== this._trimSz) { this._trimSz = sz; this._trimLock = false; this._trimLooks = []; this._trimN = 0; this.trim = [0, 0, pix.get_width(), pix.get_height()]; }
-        if (!this._trimLock && ++this._trimN >= 40) {
+        if (!this._trimLock && ++this._trimN >= (this._trimLooks.length ? 20 : 8)) {
             this._trimN = 0;
             const t = barTrim(pix);
             if (t) this._trimLooks.push(t);
             if (this._trimLooks.length >= 4) {
                 const L = this._trimLooks;
-                const tx = Math.min(...L.map(v => v[0])), ty = Math.min(...L.map(v => v[1]));
-                this.trim = [tx, ty, pix.get_width() - tx, pix.get_height() - ty];
+                // per side, the smallest bar seen
+                this.trim = [Math.min(...L.map(v => v[0])), Math.min(...L.map(v => v[1])),
+                    Math.max(...L.map(v => v[2])), Math.max(...L.map(v => v[3]))];
                 this._trimLock = true;
             }
         }
@@ -926,41 +957,43 @@ export class VideoFeed {
 }
 
 // Letterbox / pillarbox bars: the near-black rows and columns at the edges.
-// Returns the picture's box [x0, y0, x1, y1]; bars are trimmed evenly
-// (the thinner side wins) so a dark scene is not cut lopsided.
+// Returns the picture's box [x0, y0, x1, y1]. Each side on its own (a bar
+// only at the top, or subtitles / a watermark on one bar: a row counts as
+// black when 90% of it is); dark scenes are kept out by the lit-picture check
+// here and by the smallest-of-several-looks rule in _show().
 function barTrim(pix) {
     const W = pix.get_width(), H = pix.get_height();
     try {
         // look at a tiny copy: get_pixels() copies the whole buffer into the JS
         // heap, and doing that for every big frame kept the garbage collector
         // busy (each collection skips animation frames: the video stuttered)
-        const SW = 48, SH = 27;
+        const SW = 64, SH = 36;
         const small = pix.scale_simple(SW, SH, GdkPixbuf.InterpType.NEAREST);
         const n = small.get_n_channels(), rs = small.get_rowstride();
         const px = small.get_pixels();
         const dark = (x, y) => {
             const o = y * rs + x * n;
-            return Math.max(px[o], px[o + 1], px[o + 2]) < 22;
+            return Math.max(px[o], px[o + 1], px[o + 2]) < 30;
         };
-        const rowDark = y => { for (let x = 1; x < SW - 1; x++) if (!dark(x, y)) return false; return true; };
-        const colDark = x => { for (let y = 1; y < SH - 1; y++) if (!dark(x, y)) return false; return true; };
+        const rowLitShare = y => { let on = 0; for (let x = 1; x < SW - 1; x++) if (!dark(x, y)) on++; return on / (SW - 2); };
+        const colLitShare = x => { let on = 0; for (let y = 1; y < SH - 1; y++) if (!dark(x, y)) on++; return on / (SH - 2); };
         const capY = Math.floor(SH * 0.3), capX = Math.floor(SW * 0.3);
-        let t = 0; while (t < capY && rowDark(t)) t++;
-        let b = 0; while (b < capY && rowDark(SH - 1 - b)) b++;
-        let l = 0; while (l < capX && colDark(l)) l++;
-        let r = 0; while (r < capX && colDark(SW - 1 - r)) r++;
+        let t = 0; while (t < capY && rowLitShare(t) <= 0.1) t++;
+        let b = 0; while (b < capY && rowLitShare(SH - 1 - b) <= 0.1) b++;
+        let l = 0; while (l < capX && colLitShare(l) <= 0.1) l++;
+        let r = 0; while (r < capX && colLitShare(SW - 1 - r) <= 0.1) r++;
         // a whole black frame (fade to black): keep it as it is
-        if (Math.min(t, b) >= capY || Math.min(l, r) >= capX) return null;
+        if (t >= capY || b >= capY || l >= capX || r >= capX) return null;
         // a real bar ends where the picture starts, and the picture fills the
         // width (or height); a logo on a black screen lights only the middle
         // (one step inside the picture: the first row after a bar is a soft,
         // half-dark edge)
-        const rowLit = y => { let on = 0; for (let x = 1; x < SW - 1; x++) if (!dark(x, y)) on++; return on >= 0.45 * (SW - 2); };
-        const colLit = x => { let on = 0; for (let y = 1; y < SH - 1; y++) if (!dark(x, y)) on++; return on >= 0.45 * (SH - 2); };
-        if (Math.min(t, b) > 0 && !(rowLit(Math.min(SH - 1, t + 1)) || rowLit(Math.max(0, SH - 2 - b)))) return null;
-        if (Math.min(l, r) > 0 && !(colLit(Math.min(SW - 1, l + 1)) || colLit(Math.max(0, SW - 2 - r)))) return null;
-        const ty = Math.round(Math.min(t, b) * H / SH), tx = Math.round(Math.min(l, r) * W / SW);
-        return [tx, ty, W - tx, H - ty];
+        if (t && rowLitShare(Math.min(SH - 1, t + 1)) < 0.45) return null;
+        if (b && rowLitShare(Math.max(0, SH - 2 - b)) < 0.45) return null;
+        if (l && colLitShare(Math.min(SW - 1, l + 1)) < 0.45) return null;
+        if (r && colLitShare(Math.max(0, SW - 2 - r)) < 0.45) return null;
+        const fy = v => Math.round(v * H / SH), fx = v => Math.round(v * W / SW);
+        return [fx(l), fy(t), W - fx(r), H - fy(b)];
     } catch (_e) {
         return null;
     }
@@ -1275,6 +1308,7 @@ class VideoView {
         u('progH', progH);
         u('pr', pc[0] / 255); u('pg', pc[1] / 255); u('pb', pc[2] / 255);
         u('vib', vib); u('con', con); u('blurB', blurB);
+        u('pad', this.mode === 'plain' || this.mode === 'canvas' ? 1 : 0);
         this._fx.queue_repaint();
     }
 
@@ -1296,6 +1330,7 @@ class VideoView {
         u('fR', fR);
         u('fL', L > 0 ? (this._split?.fadeL ?? 0) : 0);
         u('refl', this._refl ? 1 : 0);
+        u('pad', 1);
         u('alpha', this.alpha);
         u('lift', lift);
         u('tr', t[0] / 255); u('tg', t[1] / 255); u('tb', t[2] / 255);

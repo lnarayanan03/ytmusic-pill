@@ -1,10 +1,15 @@
 {
   "uuid": "ytmusic-pill@lnarayanan03.github.io",
   "name": "YT Music Pill",
-  "description": "A music pill in the GNOME top bar for YouTube Music and YouTube: the song's video plays inside the pill, with a soft glow or reflection tail, ambient light, a live visualiser and playback controls.",
-  "version": 3,
-  "version-name": "1.0.2",
-  "shell-version": ["45", "46", "47", "48"],
+  "description": "A music pill in the GNOME top bar for YouTube Music and YouTube: the song's video plays inside the pill, with a soft glow or reflection tail, ambient light, a live visualiser and playback controls, a glass finish and condensation (each a setting).",
+  "version": 5,
+  "version-name": "2.0.0",
+  "shell-version": [
+    "45",
+    "46",
+    "47",
+    "48"
+  ],
   "settings-schema": "org.gnome.shell.extensions.ytmusic-pill",
   "url": "https://github.com/lnarayanan03/ytmusic-pill"
 }

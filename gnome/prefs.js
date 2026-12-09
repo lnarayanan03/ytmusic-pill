@@ -15,6 +15,7 @@ const YT_SIZES = [['same', 'Same as songs'], ['large', 'Large'], ['bigger', 'Big
 const TAILS = [['glow', 'Soft colour glow'], ['reflection', 'Blurred reflection']];
 const VIZ = [['full', 'Full (bars across the whole pill)'], ['compact', 'Compact (small bars at the left)'], ['off', 'Off']];
 const STRENGTHS = [['soft', 'Soft'], ['medium', 'Medium'], ['strong', 'Strong']];
+const RAIN = [['same', 'Stays light'], ['more', 'A bit stronger'], ['most', 'Stronger']];
 const POSITIONS = [['left', 'Left (next to the clock)'], ['right', 'Right']];
 
 // A combo row kept in step with a string setting (both ways).
@@ -113,6 +114,8 @@ export default class YTMusicPillPreferences extends ExtensionPreferences {
         opScale.connect('destroy', () => settings.disconnect(opId));
         opRow.add_suffix(opScale);
         floatGroup.add(opRow);
+        floatGroup.add(switchRow(settings, 'float-hide-paused', 'Hide while paused',
+            'On = the window goes away when you pause and comes back when you play. Off = it stays on the paused picture.'));
         const resetRow = new Adw.ActionRow({ title: 'Position and size', subtitle: 'Put it back in the bottom-right corner at its normal size' });
         const resetBtn = new Gtk.Button({ label: 'Reset', valign: Gtk.Align.CENTER });
         resetBtn.connect('clicked', () => {
@@ -155,6 +158,20 @@ export default class YTMusicPillPreferences extends ExtensionPreferences {
         // ================= Panel =================
         const panelPage = new Adw.PreferencesPage({ title: 'Panel', icon_name: 'preferences-system-symbolic' });
         window.add(panelPage);
+
+        const lookGroup = new Adw.PreferencesGroup({
+            title: 'Look',
+            description: 'For the pill, the video in the top bar and the floating window alike.',
+        });
+        panelPage.add(lookGroup);
+        lookGroup.add(switchRow(settings, 'glass', 'Glass',
+            'A glass finish: a thin bright rim, a soft sheen, and on hover frosted edges with a gentle glow'));
+        lookGroup.add(switchRow(settings, 'condensation', 'Condensation',
+            'Like a glass of cold water: a fine mist of droplets, and now and then a drop running down. Small and subtle'));
+        const rainRow = comboRow(settings, 'rain-strength', 'Rain over a song',
+            'Every song starts with barely any rain. Then it stays that light, gets a bit stronger, or builds to a proper shower. A change applies from the next song', RAIN);
+        settings.bind('condensation', rainRow, 'sensitive', 0);
+        lookGroup.add(rainRow);
 
         const panelGroup = new Adw.PreferencesGroup({ title: 'In the pill' });
         panelPage.add(panelGroup);

@@ -6,7 +6,7 @@ light, a live visualiser that follows the beat, and playback controls. It works
 with YouTube Music and YouTube, and with Spotify or any other player that shows
 up in GNOME's media controls.
 
-**Version 1.0.2** · GNOME Shell 45–48 · Linux only
+**Version 2.0.0** · GNOME Shell 45–48 · Linux only
 
 > **Windows and macOS: not available yet.** YT Music Pill is a GNOME Shell
 > extension, so it runs only on Linux desktops that use GNOME (Ubuntu, Fedora,
@@ -27,6 +27,7 @@ up in GNOME's media controls.
 - [Troubleshooting](#troubleshooting)
 - [How it works](#how-it-works)
 - [Privacy](#privacy)
+- [What's new in 2.0.0](#whats-new-in-200)
 
 ---
 
@@ -59,9 +60,10 @@ up in GNOME's media controls.
   shape.
 - Adjust its **opacity**, from 20% (see-through, so you can watch while you work)
   up to fully solid.
-- **✕** closes the video, and the music keeps playing. The **up arrow** button
-  sends the video back to the top bar (the pill's **down arrow** sends it here
-  again).
+- **✕** (top-right) closes the video, and the music keeps playing. The **up
+  arrow** button, just left of the opacity slider, sends the video back to the
+  top bar (the pill's **down arrow** sends it here again).
+- It can **hide while paused** and come back when you press play (a setting).
 - It remembers its position and size.
 
 ### youtube.com mode
@@ -94,6 +96,12 @@ up in GNOME's media controls.
     records nothing.
 
 ### Look
+- **Glass finish** on the pill, the video and the floating window: a thin bright
+  rim, a soft sheen, and frosted edges with a gentle glow when you hover.
+- **Condensation**: like a cold glass of water. Each song starts with barely any
+  rain, a fine mist with drops gathering at the edges, merging and now and then
+  running down. You choose whether it stays light or builds up over the song.
+  It fades with the floating window's opacity.
 - **Tail styles**: a *soft colour glow* or a *blurred reflection* that carries
   the picture out to the right of the video.
 - **Ambient light** in the video's colours around the pill.
@@ -200,7 +208,7 @@ Caches in `~/.cache/ytmusic-pill/` are safe to delete at any time.
 | Floating window: drag an edge or corner | Resizes it |
 | Floating window: click | Play / pause |
 | Floating window: scroll | Changes the opacity |
-| Floating window: **up arrow** button | Sends the video back to the top bar |
+| Floating window: **up arrow** button (left of the opacity slider) | Sends the video back to the top bar |
 | Floating window: **✕** | Closes the video; the music keeps playing (turn it back on with *Show the video*) |
 | Lock the screen / sleep | Pauses the music |
 
@@ -234,6 +242,7 @@ needs you to log out and back in.
 | Setting | Options (default **bold**) | What it does |
 | --- | --- | --- |
 | **Opacity** | 20–**100**% | Lower lets you see your work through the video. You can also scroll on the window. |
+| **Hide while paused** | **on** / off | On = the window goes away when you pause and comes back when you play. Off = it stays on the paused picture. |
 | **Position and size → Reset** | button | Puts the window back in the bottom-right corner at its normal size. |
 
 ### Visualiser page
@@ -255,6 +264,14 @@ needs you to log out and back in.
 | **Buttons** | **on** / off | Previous, play/pause and next in the pill. |
 | **Longest title** | 10–100, **60** | How many characters show before the title is cut. |
 | **Side of the top bar** | **Left (next to the clock)** / Right | Where the pill sits. Applies after you log out and back in. |
+
+*Look* (applies to the pill, the top-bar video and the floating window alike):
+
+| Setting | Options (default **bold**) | What it does |
+| --- | --- | --- |
+| **Glass** | **on** / off | Glass finish: thin bright rim, soft sheen, frosted edges and a gentle glow on hover. |
+| **Condensation** | **on** / off | Mist and water drops on the glass, with drops now and then running down. |
+| **Rain over a song** | Stays light / **A bit stronger** / Stronger | Every song starts with barely any rain; this sets how much it builds. A change applies from the next song. |
 
 ---
 
@@ -295,6 +312,7 @@ media player (MPRIS) ──► gnome/player.js ──► gnome/indicator.js ◄�
 | `gnome/video.js` | video feed, the video and glow/reflection shaders |
 | `gnome/beat.js` | beat detection and auto-ranged bars |
 | `gnome/sound.js`, `gnome/audiotap.py` | sound levels from the speakers/headphones output (Spotify and other apps) |
+| `gnome/glass.js` | glass rim, frosted edges and the condensation / rain shader |
 | `gnome/strip.js` | ambient light around the pill |
 | `gnome/bridge.js` | socket for the browser extension (beat levels, frames, queue) |
 | `gnome/videoinfo.py` | looks up a song's YouTube video |
@@ -309,6 +327,23 @@ Everything runs on your computer. The browser extension sends only numbers
 For other apps, the pill reads only sound *levels* from the output and never
 from the microphone. It doesn't record or save any audio, and it has no
 accounts and no telemetry.
+
+## What's new in 2.0.0
+
+- **Glass finish** and **condensation / rain** on the pill, the top-bar video and
+  the floating window, with a *Rain over a song* setting.
+- Floating window: **hide while paused**, the glass and rain fade with the
+  opacity slider, the *back to the top bar* button now sits left of the opacity
+  slider, and the corners no longer show a dark frame or a sliver of video.
+- Top-bar video: no video showing past the white rim, the title and artist sit a
+  little further from the rounded corner, and the dimmed controls fade faster
+  (about a second) after the pointer leaves.
+- When a tab shows the browser's logo instead of a cover, the song's YouTube
+  thumbnail is used.
+- **Black bars** are found in about 2 seconds (was 7 or more), each side on its own, even
+  with a watermark or subtitles on the bar, and they are now really cut in the
+  wide top-bar pill and the floating window.
+- Fixed: the video could stop playing on a song change.
 
 ## Credits
 

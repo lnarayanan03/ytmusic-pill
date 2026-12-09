@@ -55,6 +55,27 @@
     </key>
 
     <!-- Floating window -->
+    <key name="glass" type="b">
+      <default>true</default>
+      <summary>Glass finish on the pill, the video and the floating window</summary>
+    </key>
+    <key name="condensation" type="b">
+      <default>true</default>
+      <summary>Water condensing on the glass, with drops running down</summary>
+    </key>
+    <key name="rain-strength" type="s">
+      <choices>
+        <choice value='same'/>
+        <choice value='more'/>
+        <choice value='most'/>
+      </choices>
+      <default>'more'</default>
+      <summary>How the rain builds over a song: stays light, a bit stronger, or stronger</summary>
+    </key>
+    <key name="float-hide-paused" type="b">
+      <default>true</default>
+      <summary>Hide the floating video window while the song is paused</summary>
+    </key>
     <key name="float-opacity" type="i">
       <default>100</default>
       <range min="20" max="100"/>

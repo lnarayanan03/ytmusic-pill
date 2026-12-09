@@ -19,13 +19,30 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 
-import { pillRadius, squirclePath } from './shape.js';
+import { pillRadius, squirclePath, cornerExt } from './shape.js';
 import { BeatBridge, Bands } from './bridge.js';
 import { VideoFeed, songKey } from './video.js';
+
+// An app's icon standing in for a cover (Chrome names its own logo when the
+// page has no artwork): see-through corners, which no real cover has.
+function isAppLogo(pix) {
+    try {
+        if (!pix.get_has_alpha()) return false;
+        const W = pix.get_width(), H = pix.get_height();
+        const d = pix.get_pixels(), rs = pix.get_rowstride(), n = pix.get_n_channels();
+        let clear = 0;
+        for (const [x, y] of [[0, 0], [W - 1, 0], [0, H - 1], [W - 1, H - 1]])
+            if (d[y * rs + x * n + 3] < 16) clear++;
+        return clear >= 3;
+    } catch (_e) {
+        return false;
+    }
+}
 import { PillAmbient } from './strip.js';
-import { Beat, STRENGTH } from './beat.js';
+import { Beat, STRENGTH, TabKick } from './beat.js';
 import { SoundTap } from './sound.js';
 import { FloatPlayer } from './float.js';
+import { FrostEdge, WaterDrops } from './glass.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as Slider from 'resource:///org/gnome/shell/ui/slider.js';
 
@@ -751,7 +768,8 @@ const VIDEO_KEYS = ['play-video', 'video-size', 'yt-size', 'tail-style', 'ambien
 // visualiser + beat effects (applied live, no relayout)
 const BEAT_KEYS = ['visualizer', 'beat-glow', 'beat-shake', 'beat-pulse', 'beat-strength', 'listen-system'];
 // the floating window looks after these itself
-const FLOAT_KEYS = ['float-opacity', 'float-width', 'float-x', 'float-y'];
+const FLOAT_KEYS = ['float-opacity', 'float-width', 'float-x', 'float-y', 'float-hide-paused'];
+const LOOK_KEYS = ['glass', 'condensation', 'rain-strength'];
 function readBeatConfig(settings) {
     const viz = settings.get_string('visualizer');
     return {
@@ -797,6 +815,7 @@ class YTMusicIndicator extends PanelMenu.Button {
         this._podcast = false;
         this._bands = new Bands();    // the song's live band levels (visualiser)
         this._beat = new Beat();      // the boom (kick) + the full visualiser's bars
+        this._tabKick = new TabKick(); // the bass hits in the tab's levels
         this._fxCfg = readBeatConfig(settings);
         // the computer's own sound, when the tab can't give the beat (Spotify, other apps)
         this._tap = new SoundTap();
@@ -894,6 +913,13 @@ class YTMusicIndicator extends PanelMenu.Button {
         // along its bottom and the buttons beside it, over a soft shade (like
         // a video player's controls). The normal row (content) is hidden then.
         this._pillVideo = this._video.attach(pill, 'canvas');
+        // hover: the video's edges go soft and frosted (glass)
+        this._pillFrost = new FrostEdge(pill, this._pillVideo);
+        // condensation: on the video (bending its picture), and on the normal
+        // pill (behind the text: glints only)
+        this._pillDrops = new WaterDrops(pill, this._pillVideo, this._pillFrost.actor);
+        this._smallDrops = new WaterDrops(pill, null, this._vizFull);
+        this._readLook();
         pill.add_child(content);
         // the music player beside the video (never over it): a row with a
         // small visualiser and the buttons, the rolling title and artist
@@ -1001,6 +1027,13 @@ class YTMusicIndicator extends PanelMenu.Button {
                 return;
             }
             if (FLOAT_KEYS.includes(key)) return;
+            if (LOOK_KEYS.includes(key)) {
+                this._readLook();
+                this._fxDirty = true;
+                this._bgDirty = true;
+                this._wake();
+                return;
+            }
             if (BEAT_KEYS.includes(key)) {
                 this._fxCfg = readBeatConfig(this._settings);
                 this._applyVizMode();
@@ -1321,6 +1354,7 @@ class YTMusicIndicator extends PanelMenu.Button {
         if (this._isYT() && this._hold?.video) this._releaseHold();
         if (q.now?.art && this._song && q.now.title === this._song.title)
             this._loadWebArt(q.now.art).catch(() => {});
+        else if (this._logoFor && this._logoFor === this._trackKey) this._thumbFallback().catch(() => {});
         // the playing video got named: play that one (once per video)
         if (q.now?.vid && this._song && this._config.playVideo &&
             songKey(q.now.title, q.now.artist) === songKey(this._song.title, this._song.artist)) {
@@ -1365,6 +1399,10 @@ class YTMusicIndicator extends PanelMenu.Button {
         this._lastFrameUs = now;
         if (!frame.playing) return;
         this._bands.push(frame, dt);
+        // its bass hits, found on every frame (not only on animation ticks)
+        const hit = this._tabKick.push(frame.b, (now - (this._kickUs || 0)) / 1e6);
+        this._kickUs = now;
+        if (hit > 0) this._tapHit = Math.max(this._tapHit ?? 0, hit);
         this._wake();
     }
 
@@ -1439,9 +1477,9 @@ class YTMusicIndicator extends PanelMenu.Button {
         const bands = live ? this._bands.v : this._fakeBands(this._fakeT);
         const w = this._vizFull.visible ? this._vizFull.get_allocation_box().get_width() : 0;
         const n = Math.max(14, Math.min(64, Math.floor(w / 8)));
-        // the sound reader finds the hits itself, right on the sound
-        const fromTap = live && !this._bridge?.live && this._tap?.live;
-        this._beat.step(dt, bands, n, playing, fromTap ? this._tapHit ?? 0 : null);
+        // the hits are found on the incoming frames themselves (the sound
+        // reader in audiotap.py, the tab's levels in _onBeatFrame)
+        this._beat.step(dt, bands, n, playing, live ? this._tapHit ?? 0 : null);
         this._tapHit = 0;
         // the made-up levels never make the pill shake or flash
         const k = live ? this._beat.kick * this._fxCfg.strength : 0;
@@ -1513,11 +1551,56 @@ class YTMusicIndicator extends PanelMenu.Button {
         }
         // youtube.com has its own hover controls on the video: no dimming
         // there; the visualiser always stays as bright as the video
-        const dim = ytv ? 255 : Math.round(170 + 85 * k);
+        // dims once the pointer leaves (about 1 s), lights up at once
+        // when it comes back
+        if (want) this._dimK = 1;
+        else this._dimK = Math.max(0, (this._dimK ?? 0) - dt * 1.0);
+        const dk = this._dimK;
+        const dim = ytv ? 255 : Math.round(120 + 135 * dk * dk * (3 - 2 * dk));
         for (const a of [this._canvasBar, this._cTitleBox])
             if (a.opacity !== dim) a.opacity = dim;
         if (want) this._pill.add_style_class_name('ytmusic-canvas-hot');
         else this._pill.remove_style_class_name('ytmusic-canvas-hot');
+    }
+
+    // Frosted edges on the pill's video while hovered: the same outline the
+    // video's shader draws (video.js, canvas mode), melting into the tail.
+    _readLook() {
+        this._glassOn = this._settings.get_boolean('glass');
+        this._dropsOn = this._settings.get_boolean('condensation');
+        this._rainGrow = this._settings.get_string('rain-strength');
+    }
+
+    _stepPillFrost(canvas) {
+        const v = this._pillVideo;
+        // the normal pill's condensation (while a song is loaded and playing:
+        // drops stop with the music, the pill's clock sleeps then)
+        const ph = this._pill.height || 28;
+        const pR = cornerExt(pillRadius(ph), ph);
+        // no rain on the plain pill (no video): too small to read as rain
+        this._smallDrops.update(false && this._dropsOn && !canvas && !this._canvasShown && !!this._player?.metadata,
+            { r: [pR, pR, pR, pR], pad: true, grow: this._rainGrow, amount: 0.8, unit: 130 * (St.ThemeContext.get_for_stage(global.stage).scale_factor || 1) });
+        if (!canvas) { this._pillFrost.update(0, null); this._pillDrops.update(false, null); return; }
+        const h = this._pill.height || 28;
+        const sp = v._split;
+        const R = cornerExt(pillRadius(h), h);
+        const lead = (sp?.L ?? 0) > 0;
+        const tail = sp && sp.W > sp.L + sp.vw + 0.5;
+        const r = !sp || !tail ? [lead ? 0 : R, R, R, lead ? 0 : R] : (lead ? [0, 0, 0, 0] : [R, 0, 0, R]);
+        const sf = St.ThemeContext.get_for_stage(global.stage).scale_factor || 1;
+        // the rain covers the whole pill (the video and the glowing tail
+        // beside it are one pane of glass)
+        const pw = this._pill.width || 0;
+        const PR = cornerExt(pillRadius(h), h, pw || Infinity);
+        this._pillDrops.update(this._dropsOn, {
+            r: [PR, PR, PR, PR], full: true, vx0: sp?.L ?? 0, vw: sp?.vw ?? pw, pad: true,
+            amount: 0.9, unit: 130 * sf, grow: this._rainGrow,
+        });
+        this._pillFrost.update(this._glassOn ? this._closeK : 0, {
+            r, fadeR: tail ? sp?.fade ?? 0 : 0, fadeL: lead ? sp.fadeL ?? 0 : 0, pad: true,
+            band: Math.max(4 * sf, Math.min(11 * sf, h * 0.11)),
+            blur: Math.round(6 * sf),
+        });
     }
 
     // The full visualiser: filled bars across the whole pill, rising from the
@@ -1794,7 +1877,9 @@ class YTMusicIndicator extends PanelMenu.Button {
         // glow, clear of the rounded corner) to just short of the video's
         // right fade
         const tPad = cl(ph * 0.06, 4, 10);
-        const tLeft = cl(R * 0.8, 6, 14);
+        // (+3 px: the artist line, lower down, sat too near the bottom curve;
+        // title and artist move in together so they still start level)
+        const tLeft = cl(R * 0.8, 6, 14) + 3;
         this._cText.width = Math.max(20, lead + vw - fade * 0.5 - tLeft - tPad);
         this._cTitleBox.set_style(`margin-left: ${tLeft}px; padding-bottom: ${cl(ph * 0.07, 3, 10)}px;`);
         // everything packed at the bottom: [title | buttons | viz] with the
@@ -2073,7 +2158,10 @@ class YTMusicIndicator extends PanelMenu.Button {
         else this._pausedAt = 0;
         const pausedLong = this._pausedAt > 0 && now - this._pausedAt > 1e6;
         this._canvasOn = keep && !floatMode && !pausedLong;
-        const floatOn = this._float.update(dt, keep && floatMode && vid);
+        // paused: the floating window goes away too (a setting: some like it
+        // to stay up on the paused picture)
+        const floatHide = pausedLong && this._settings.get_boolean('float-hide-paused');
+        const floatOn = this._float.update(dt, keep && floatMode && vid && !floatHide);
         this._popupVideo.update(dt, popup);
         if (popup) this._popupStage.queue_repaint();
 
@@ -2148,6 +2236,10 @@ class YTMusicIndicator extends PanelMenu.Button {
         this._pillVideo.update(dt, canvas, !canvas ? null : ytv
             ? { scrim: 0.6 * yk, prog: len > 0 ? Math.max(0, Math.min(1, pos / len)) : -1, progH: Math.round(2 + 2 * yk), progColor: [255, 0, 51], vib: 0.06, con: 0.04, blurB: 0 }
             : { scrim: 0, prog: -1, progH: 0, vib: 0.3, con: 0.14, blurB: 0.18 });
+        // a glitch in the glass/rain layers must never stop the video
+        try { this._stepPillFrost(canvas); } catch (e) {
+            if (!this._frostErr) { this._frostErr = true; console.warn('ytmusic: glass layer:', e.message); }
+        }
         // ambient light around the pill, from the video's own colours
         this._ytAmbient.update(this._pill, pillRadius(this._pill.height || 28),
             canvas && this._config.ambient !== false && vidOn && playing && this._video.hasFrame);
@@ -2194,7 +2286,9 @@ class YTMusicIndicator extends PanelMenu.Button {
             (playing && vidOn && this._video.busy) || this._pillVideo.alpha > 0 || this._popupVideo.alpha > 0 ||
             !!this._hold || this._ytAmbient.visible || floatOn ||
             ((fullViz || this._fxCfg.glow || this._fxCfg.shake || this._fxCfg.pulse) && (playing || beatBusy)) ||
-            miniBusy || (this._canvasShown && this._closeK !== (this.hover ? 1 : 0));
+            miniBusy || (this._canvasShown && this._closeK !== (this.hover ? 1 : 0)) ||
+            // water runs while the music plays
+            ((this._smallDrops.visible || this._pillDrops.visible) && playing);
     }
 
     // The background colours fade to a new song's over 0.8 s.
@@ -2274,7 +2368,15 @@ class YTMusicIndicator extends PanelMenu.Button {
             const ring = (inset) => squirclePath(cr, inset, inset, w - 2 * inset, h - 2 * inset, Math.max(0, R - inset / 1.9));
             const pal = this._palette ?? DEFAULT_PALETTE;
             const c = pal[0].map(v => (v + (255 - v) * 0.55) / 255);   // the song's colour, lightened
-            const k = this.hover ? 1.4 : 1;
+            const k = this.hover ? 1.12 : 1;
+            if (!this._glassOn) {
+                // glass off: just the plain edge
+                ring(0.5);
+                cr.setSourceRGBA(c[0], c[1], c[2], 0.14);
+                cr.setLineWidth(1);
+                cr.stroke();
+                return;
+            }
             // inner glow: two soft strokes just inside the edge
             for (const [inset, lw, a] of [[2.75, 4.5, 0.03], [1.9, 2.75, 0.045]]) {
                 ring(inset);
@@ -2295,22 +2397,70 @@ class YTMusicIndicator extends PanelMenu.Button {
             cr.setSource(hl);
             cr.setLineWidth(1);
             cr.stroke();
+            // specular catch like Apple's glass: light from the top-left,
+            // a softer one bottom-right (stronger under the pointer)
+            ring(1);
+            const sp = new Cairo.LinearGradient(0, 0, Math.min(w, h * 3), h);
+            sp.addColorStopRGBA(0, 1, 1, 1, 0.22 * k);
+            sp.addColorStopRGBA(0.35, 1, 1, 1, 0.0);
+            cr.setSource(sp);
+            cr.setLineWidth(1);
+            cr.stroke();
+            ring(1);
+            const sp2 = new Cairo.LinearGradient(w, h, w - Math.min(w, h * 3), 0);
+            sp2.addColorStopRGBA(0, 1, 1, 1, 0.12 * k);
+            sp2.addColorStopRGBA(0.35, 1, 1, 1, 0.0);
+            cr.setSource(sp2);
+            cr.setLineWidth(1);
+            cr.stroke();
             return;
         }
-        const path = (inset) => {
-            const x = inset, y = inset, ww = w - 2 * inset, hh = h - 2 * inset, r = Math.max(0, R - inset);
-            cr.newPath();
-            cr.arc(x + ww - r, y + r, r, -Math.PI / 2, 0);
-            cr.arc(x + ww - r, y + hh - r, r, 0, Math.PI / 2);
-            cr.arc(x + r, y + hh - r, r, Math.PI / 2, Math.PI);
-            cr.arc(x + r, y + r, r, Math.PI, 1.5 * Math.PI);
-            cr.closePath();
-        };
+        // the normal pill: the same rounded outline as its background
+        const ring = inset => squirclePath(cr, inset, inset, w - 2 * inset, h - 2 * inset, Math.max(0, R - inset / 1.9));
+        const hv = this.hover ? 1 : 0;
+        if (this._glassOn) {
+            // glass: a sheen on the upper half, a bright specular catch
+            // top-left and a softer one bottom-right, a faint inner glow in
+            // the song's colour; a little brighter under the pointer
+            const k = 1 + 0.35 * hv;
+            cr.save();
+            ring(0.5);
+            cr.clip();
+            const sh = new Cairo.LinearGradient(0, 0, 0, h);
+            sh.addColorStopRGBA(0, 1, 1, 1, 0.13 * k);
+            sh.addColorStopRGBA(0.45, 1, 1, 1, 0.03 * k);
+            sh.addColorStopRGBA(0.55, 1, 1, 1, 0);
+            sh.addColorStopRGBA(1, 1, 1, 1, 0.025 * k);
+            cr.setSource(sh);
+            cr.paint();
+            cr.restore();
+            const pal = this._bgPal ?? this._palette ?? DEFAULT_PALETTE;
+            const c = pal[0].map(v => (v + (255 - v) * 0.55) / 255);
+            ring(1.6);
+            cr.setSourceRGBA(c[0], c[1], c[2], 0.07 * k);
+            cr.setLineWidth(2.4);
+            cr.stroke();
+            ring(1);
+            const sp = new Cairo.LinearGradient(0, 0, Math.min(w, h * 3), h);
+            sp.addColorStopRGBA(0, 1, 1, 1, 0.42 * k);
+            sp.addColorStopRGBA(0.4, 1, 1, 1, 0.0);
+            cr.setSource(sp);
+            cr.setLineWidth(1);
+            cr.stroke();
+            ring(1);
+            const sp2 = new Cairo.LinearGradient(w, h, w - Math.min(w, h * 3), 0);
+            sp2.addColorStopRGBA(0, 1, 1, 1, 0.2 * k);
+            sp2.addColorStopRGBA(0.4, 1, 1, 1, 0.0);
+            cr.setSource(sp2);
+            cr.setLineWidth(1);
+            cr.stroke();
+            return;
+        }
         // hover: a soft light on the pill's own shape (the top bar's own
         // round highlight is switched off in the stylesheet)
-        if (this.hover) {
+        if (hv) {
             cr.save();
-            path(0.5);
+            ring(0.5);
             cr.clip();
             const hg = new Cairo.LinearGradient(0, 0, 0, h);
             hg.addColorStopRGBA(0, 1, 1, 1, 0.1);
@@ -2320,7 +2470,7 @@ class YTMusicIndicator extends PanelMenu.Button {
             cr.restore();
             cr.setSourceRGBA(1, 1, 1, 0.28);
             cr.setLineWidth(1);
-            path(0.5);
+            ring(0.5);
             cr.stroke();
         }
     }
@@ -2508,6 +2658,7 @@ class YTMusicIndicator extends PanelMenu.Button {
             const pixbuf = GdkPixbuf.Pixbuf.new_from_stream_at_scale(stream, 256, 256, true, null);
             if (!pixbuf) throw new Error('decode failed');
             this._webArtFor = forKey;
+            this._artFor = forKey;
             let sum = data.length;
             for (let i = 0; i < data.length; i += 61) sum = (sum * 31 + data[i]) >>> 0;
             this._artSum = sum;
@@ -2524,6 +2675,35 @@ class YTMusicIndicator extends PanelMenu.Button {
         } catch (e) {
             this._webArtUrl = null;     // Chrome's own file stays in charge
             console.warn('ytmusic: cover from the tab failed:', e.message);
+        }
+    }
+
+    // the playing song's YouTube video id, if known yet (the tab names it,
+    // or our own lookup found it)
+    _knownVid() {
+        if (!this._song) return null;
+        const key = songKey(this._song.title, this._song.artist);
+        const ok = v => /^[A-Za-z0-9_-]{11}$/.test(v ?? '') ? v : null;
+        const t = this._tabNow;
+        if (t?.vid && t.title === this._song.title) return ok(t.vid);
+        return ok(this._vids.get(key)) ??
+            (this._video._infoKey === key ? ok(this._video._info?.videoId ?? this._video._infoVid) : null);
+    }
+
+    // Chrome gave its logo for the cover: show the video's thumbnail instead
+    // (the big one when YouTube has it, else the medium one: no black bars)
+    async _thumbFallback() {
+        const vid = this._knownVid();
+        const forKey = this._trackKey;
+        if (!vid || this._webArtFor === forKey || this._thumbBusy === `${forKey}|${vid}`) return;
+        this._thumbBusy = `${forKey}|${vid}`;
+        try {
+            for (const q of ['hq720', 'mqdefault']) {
+                await this._loadWebArt(`https://i.ytimg.com/vi/${vid}/${q}.jpg`);
+                if (this._webArtFor === forKey || forKey !== this._trackKey) break;
+            }
+        } finally {
+            if (this._webArtFor !== forKey) this._thumbBusy = null;    // try again later
         }
     }
 
@@ -2548,7 +2728,21 @@ class YTMusicIndicator extends PanelMenu.Button {
             const stream = Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(contents));
             const pixbuf = GdkPixbuf.Pixbuf.new_from_stream_at_scale(stream, 256, 256, true, null);
             if (!pixbuf) throw new Error('decode failed');
+            // no artwork on the page: Chrome names its own logo instead. Not
+            // the song's: take the video's YouTube thumbnail (until then the
+            // plain note icon, never the logo)
+            if (isAppLogo(pixbuf)) {
+                if (!this._artSq || this._artFor !== this._trackKey) {
+                    this._panelArt.setPixbuf(null);
+                    this._card.setArt(null);
+                    this._pillVideo.setArt(null);
+                }
+                this._logoFor = this._trackKey;
+                this._thumbFallback().catch(() => {});
+                return;
+            }
             this._artSum = sum;
+            this._artFor = this._trackKey;
             // Center-crop to square
             const s = Math.min(pixbuf.get_width(), pixbuf.get_height());
             const sq = pixbuf.new_subpixbuf(
@@ -2606,6 +2800,10 @@ class YTMusicIndicator extends PanelMenu.Button {
             this._podcast = isPodcast(meta);
             this._posEst = 0; this._lastPos = -1; this._posA = undefined;
             this._video.newSong();          // drop the last song's picture
+            // the glass is wiped: the water gathers again over this song
+            this._pillDrops.restart();
+            this._smallDrops.restart();
+            this._float?.newSong();
             this._pillVideo.setArt(null);   // its cover too, until this song's comes
             // its video got ready during the last song: plays at once (else dropped)
             if (this._config.playVideo && !this._podcast)
@@ -2638,6 +2836,8 @@ class YTMusicIndicator extends PanelMenu.Button {
         }
 
         this._loadArt(meta?.artUrl ?? null, tk).catch(() => {});
+        // the cover was Chrome's logo: the thumbnail as soon as the video is known
+        if (this._logoFor && this._logoFor === this._trackKey) this._thumbFallback().catch(() => {});
         this._card.update(meta, status, player?.position ?? 0, player?.volume);
 
         const dur = meta?.length || 0;

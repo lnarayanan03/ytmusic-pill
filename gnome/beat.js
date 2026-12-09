@@ -9,6 +9,41 @@ const clamp01 = v => Math.min(1, Math.max(0, v));
 // how hard the effects hit, per the "Beat strength" setting
 export const STRENGTH = { soft: 0.6, medium: 1.0, strong: 1.45 };
 
+// The bass hits in the Chrome tab's levels, found the way the sound reader
+// (audiotap.py) finds them: on the bass energy in dB, when it jumps above its
+// own recent swing. The tab's levels are dB already (byte 0..1 = -90..-20 dB)
+// and the bass sits near the top of that range in most songs, so looking for
+// a jump in the 0..1 numbers (as Beat used to) almost never fired.
+export class TabKick {
+    constructor() { this._avg = null; this._prev = 0; this._dev = 3; this._since = 1; this._warm = 0; }
+
+    // bands = the tab's 8 raw levels, dt = time since its last frame;
+    // returns the hit's strength 0..1, or 0
+    push(bands, dt) {
+        // frames came back after a pause/new song: settle first (no burst of flashes)
+        if (dt > 0.25 || this._avg === null) { this._avg = null; this._warm = 0.4; }
+        dt = Math.min(dt, 0.1);
+        let p = 0;
+        for (const j of [0, 1])     // 40..180 Hz
+            p += Math.pow(10, ((Number(bands?.[j]) || 0) * 70 - 90) / 10);
+        const e = 10 * Math.log10(Math.max(p, 1e-12));
+        if (this._avg === null) this._avg = this._prev = e;
+        const rise = e - this._prev;
+        this._prev = e;
+        this._since += dt;
+        const above = e - this._avg;
+        this._avg += (e - this._avg) * Math.min(1, dt / 0.4);
+        this._dev += (Math.abs(above) - this._dev) * Math.min(1, dt / 1.5);
+        const thr = Math.max(2.0, 0.9 * this._dev);
+        if (this._warm > 0) { this._warm -= dt; return 0; }
+        if (e > -70 && this._since > 0.14 && rise > 1.0 && above > thr) {
+            this._since = 0;
+            return Math.min(1, 0.45 + (above - thr) / 10);
+        }
+        return 0;
+    }
+}
+
 export class Beat {
     constructor() {
         this.kick = 0;        // 0..1, 1 right on a bass hit

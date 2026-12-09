@@ -13,6 +13,11 @@ import Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Slider from 'resource:///org/gnome/shell/ui/slider.js';
 
+import Cairo from 'cairo';
+
+import { FrostEdge, GlassRim, FloatAmbient, WaterDrops } from './glass.js';
+import { squirclePath } from './shape.js';
+
 const MIN_W = 220;
 const MARGIN = 24;
 const EDGE = 14;        // how close to the border a press resizes instead of moves
@@ -67,32 +72,54 @@ export class FloatPlayer {
         });
         this._bg = new St.Widget({ style_class: 'ytmusic-float-bg', x_expand: true, y_expand: true });
         this._box.add_child(this._bg);
-        this._view = feed.attach(this._box, 'plain');
+        // the picture (and its frosted edge) on a layer of its own: the
+        // see-through slider fades only this, the glass stays on (its rim,
+        // the rain on it, a faint frosting), like a real pane in front of a
+        // dimmed picture. Drawn as one picture: the video's shader ignores
+        // its parent's opacity.
+        this._vid = new St.Widget({
+            layout_manager: new Clutter.BinLayout(), x_expand: true, y_expand: true,
+            x_align: Clutter.ActorAlign.FILL, y_align: Clutter.ActorAlign.FILL,
+        });
+        this._vid.set_offscreen_redirect(Clutter.OffscreenRedirect.ALWAYS);
+        this._box.add_child(this._vid);
+        this._view = feed.attach(this._vid, 'plain');
+        // glass finish: frosted edges on hover, a thin glass rim on top
+        this._frost = new FrostEdge(this._vid, this._view);
+        // rain on the glass, over the picture, under the rim
+        this._drops = new WaterDrops(this._box, this._view, this._vid);
+        this._rim = new GlassRim(feed);
+        this._box.add_child(this._rim.actor);
         this.actor.add_child(this._box);
 
         // controls: title + "back to the top bar" along the top, buttons and
         // the see-through slider along the bottom, over a soft shade
+        // the controls' dark shades, drawn in the video's own outline (CSS
+        // rounds with circles: a sliver of bright video showed in each corner)
+        this._shade = new St.DrawingArea({
+            reactive: false, opacity: 0, x_expand: true, y_expand: true,
+            x_align: Clutter.ActorAlign.FILL, y_align: Clutter.ActorAlign.FILL,
+        });
+        this._shade.connect('repaint', a => this._paintShade(a));
+        this.actor.add_child(this._shade);
         this._ui = new St.BoxLayout({
             vertical: true, x_expand: true, y_expand: true, opacity: 0,
             x_align: Clutter.ActorAlign.FILL, y_align: Clutter.ActorAlign.FILL,
         });
-        const top = new St.BoxLayout({ style_class: 'ytmusic-float-top', x_expand: true });
+        const top = this._top = new St.BoxLayout({ style_class: 'ytmusic-float-top', x_expand: true });
         this._title = new St.Label({ style_class: 'ytmusic-float-title', x_expand: true, y_align: Clutter.ActorAlign.CENTER });
         this._title.clutter_text.ellipsize = 3;     // Pango END
         top.add_child(this._title);
-        const dock = iconButton('go-top-symbolic', 14, '', () => this._ctl.dock?.());
-        dock.accessible_name = 'Back to the top bar';
-        top.add_child(dock);
         // red cross: video off (the song keeps playing, like any song) until
         // "Show the video" is switched on again
         const close = this._close = iconButton('window-close-symbolic', 14, 'ytmusic-float-close', () => this._ctl.close?.());
         close.accessible_name = 'Turn the video off';
         top.add_child(close);
         this._ui.add_child(top);
-        this._controls = [dock, close];
+        this._controls = [close];
         this._ui.add_child(new St.Widget({ y_expand: true }));
 
-        const bottom = new St.BoxLayout({ style_class: 'ytmusic-float-bottom', x_expand: true });
+        const bottom = this._bottom = new St.BoxLayout({ style_class: 'ytmusic-float-bottom', x_expand: true });
         const prev = iconButton('media-skip-backward-symbolic', 14, '', () => this._ctl.previous?.());
         bottom.add_child(prev);
         this._play = iconButton('media-playback-pause-symbolic', 16, 'ytmusic-float-play', () => this._ctl.playPause?.());
@@ -100,6 +127,10 @@ export class FloatPlayer {
         const next = iconButton('media-skip-forward-symbolic', 14, '', () => this._ctl.next?.());
         bottom.add_child(next);
         bottom.add_child(new St.Widget({ x_expand: true }));
+        // "back to the top bar" sits just left of the opacity slider
+        const dock = iconButton('go-top-symbolic', 14, '', () => this._ctl.dock?.());
+        dock.accessible_name = 'Back to the top bar';
+        bottom.add_child(dock);
         bottom.add_child(new St.Icon({
             icon_name: 'display-brightness-symbolic', icon_size: 13, style_class: 'ytmusic-float-icon',
             y_align: Clutter.ActorAlign.CENTER,
@@ -112,7 +143,7 @@ export class FloatPlayer {
             if (pct !== this._opacitySetting()) this._settings.set_int('float-opacity', pct);
         });
         bottom.add_child(this._slider);
-        this._controls.push(prev, this._play, next, this._slider);
+        this._controls.push(prev, this._play, next, dock, this._slider);
         this._ui.add_child(bottom);
         this.actor.add_child(this._ui);
 
@@ -148,6 +179,9 @@ export class FloatPlayer {
             }
         });
 
+        // ambient light + shadow round the window, under it, click-through
+        this._amb = new FloatAmbient(feed);
+        Main.layoutManager.addTopChrome(this._amb.actor, { affectsInputRegion: false, trackFullscreen: false });
         Main.layoutManager.addTopChrome(this.actor, { affectsInputRegion: true, trackFullscreen: false });
         this._monId = Main.layoutManager.connect('monitors-changed', () => this._place());
     }
@@ -325,18 +359,25 @@ export class FloatPlayer {
         }
         if (!show) {
             if (this.actor.visible) this.actor.hide();
+            this._amb.update(this.actor, 0, false);
+            this._frost.update(0, null);
+            this._drops.update(false, null);
             this._view.update(dt, false);
             return false;
         }
         // the video's shape changed (another video): keep its proportions
         if (!this._drag && Math.abs(this._aspect() - (this._placedAspect ?? 0)) > 0.02) this._place();
-        const op = Math.round(255 * this._k * this._opacitySetting() / 100);
+        // the window fades in/out as a whole; the slider fades the picture
+        const op = Math.round(255 * this._k);
         if (this.actor.opacity !== op) this.actor.opacity = op;
+        const vo = Math.round(255 * this._opacitySetting() / 100);
+        if (this._vid.opacity !== vo) this._vid.opacity = vo;
         const hv = this.actor.hover || !!this._drag ? 1 : 0;
         this._hoverK += (hv - this._hoverK) * Math.min(1, dt * (hv ? 12 : 5));
         if (Math.abs(hv - this._hoverK) < 0.01) this._hoverK = hv;
         const uo = Math.round(255 * this._hoverK);
         if (this._ui.opacity !== uo) this._ui.opacity = uo;
+        if (this._shade.opacity !== uo) this._shade.opacity = uo;
         if (this._hoverK > 0) {
             const t = this._ctl.title?.() ?? '';
             if (this._title.text !== t) this._title.text = t;
@@ -344,10 +385,78 @@ export class FloatPlayer {
             if (this._play.child.icon_name !== ic) this._play.child.icon_name = ic;
         }
         this._view.update(dt, want);
+        try { this._stepGlass(); } catch (e) {
+            if (!this._glassErr) { this._glassErr = true; console.warn('ytmusic: float glass:', e.message); }
+        }
         return true;
     }
 
+    // the glass finish: same outline as the video (video.js, plain mode)
+    _stepGlass() {
+        const box = this._box.get_allocation_box();
+        const w = box.get_width(), h = box.get_height();
+        const sf = St.ThemeContext.get_for_stage(global.stage).scale_factor || 1;
+        const e = Math.max(0, Math.min(Math.min(16, h * 0.1) * 1.9, h / 2, w / 2));
+        const vis = this._opacitySetting() / 100;
+        this._amb.update(this.actor, this._k, this._settings.get_boolean('ambient'), this._hoverK, vis);
+        // hover: a narrow, light frost and a soft glow in the video's own
+        // colour, both along the video's exact outline
+        const glass = this._settings.get_boolean('glass');
+        if (this._rim.actor.visible !== glass) this._rim.actor.visible = glass;
+        // the glass (rim) and the rain fade with the video's opacity slider
+        const ro = Math.round(255 * vis);
+        if (this._rim.actor.opacity !== ro) this._rim.actor.opacity = ro;
+        if (glass) this._rim.update(this._hoverK, 1);
+        this._drops.update(this._settings.get_boolean('condensation'),
+            { r: [e, e, e, e], amount: 1.0, alpha: vis, vis: 1, pad: true, grow: this._settings.get_string('rain-strength') });
+        this._frost.update(glass ? this._hoverK : 0, {
+            r: [e, e, e, e], fadeR: 0, pad: true,
+            band: Math.max(9 * sf, Math.min(20 * sf, Math.min(w, h) * 0.06)),
+            blur: Math.round(6 * sf),
+            glow: 0.35, glowW: Math.round(8 * sf), glowColour: this._rim.colour,
+        });
+        const sk = `${Math.round(w)}x${Math.round(h)}|${Math.round(this._top.height)}|${Math.round(this._bottom.height)}`;
+        if (sk !== this._shadeKey) {
+            this._shadeKey = sk;
+            this._shade.queue_repaint();
+        }
+    }
+
+    // a new song: its condensation starts over
+    newSong() { this._drops.restart(); }
+
     get visible() { return this.actor.visible; }
+
+    // top and bottom shades under the controls, clipped to the video's outline
+    _paintShade(area) {
+        const cr = area.get_context();
+        try {
+            const [w, h] = area.get_surface_size();
+            if (w < 8 || h < 8) return;
+            squirclePath(cr, 0, 0, w, h, Math.min(16, h * 0.1));
+            cr.clip();
+            const th = Math.min(h / 2, this._top.height || 0);
+            const bh = Math.min(h / 2, this._bottom.height || 0);
+            if (th > 1) {
+                const g = new Cairo.LinearGradient(0, 0, 0, th);
+                g.addColorStopRGBA(0, 0, 0, 0, 0.72);
+                g.addColorStopRGBA(1, 0, 0, 0, 0);
+                cr.setSource(g);
+                cr.rectangle(0, 0, w, th);
+                cr.fill();
+            }
+            if (bh > 1) {
+                const g = new Cairo.LinearGradient(0, h - bh, 0, h);
+                g.addColorStopRGBA(0, 0, 0, 0, 0);
+                g.addColorStopRGBA(1, 0, 0, 0, 0.78);
+                cr.setSource(g);
+                cr.rectangle(0, h - bh, w, bh);
+                cr.fill();
+            }
+        } finally {
+            cr.$dispose();
+        }
+    }
 
     destroy() {
         if (this._cursor !== undefined && this._cursor !== Meta.Cursor.DEFAULT)
@@ -360,5 +469,7 @@ export class FloatPlayer {
         this._monId = 0;
         Main.layoutManager.removeChrome(this.actor);
         this.actor.destroy();
+        Main.layoutManager.removeChrome(this._amb.actor);
+        this._amb.destroy();
     }
 }
