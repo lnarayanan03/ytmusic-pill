@@ -10,8 +10,9 @@ import Gtk from 'gi://Gtk';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 const PLACES = [['pill', 'In the top bar'], ['float', 'In a floating window']];
-const SIZES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['huge', 'Huge (as big as fits before the clock)']];
-const YT_SIZES = [['same', 'Same as songs'], ['large', 'Large'], ['bigger', 'Bigger'], ['max', 'Biggest']];
+const SIZES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['huge', 'Huge (as big as fits before the clock)'], ['custom', 'Custom (drag the pill\'s corner)']];
+const YT_SIZES = [['same', 'Same as songs'], ['large', 'Large'], ['bigger', 'Bigger'], ['max', 'Biggest'], ['custom', 'Custom (drag the pill\'s corner)']];
+const FLOAT_STYLES = [['video', 'Video alone'], ['pill', 'Pill with the video below']];
 const TAILS = [['glow', 'Soft colour glow'], ['reflection', 'Blurred reflection']];
 const VIZ = [['full', 'Full (bars across the whole pill)'], ['compact', 'Compact (small bars at the left)'], ['off', 'Off']];
 const STRENGTHS = [['soft', 'Soft'], ['medium', 'Medium'], ['strong', 'Strong']];
@@ -38,6 +39,28 @@ function comboRow(settings, key, title, subtitle, items) {
 function switchRow(settings, key, title, subtitle) {
     const row = new Adw.SwitchRow({ title, subtitle });
     settings.bind(key, row, 'active', 0);
+    return row;
+}
+
+// a percent slider row kept in step with an int setting (both ways)
+function percentRow(settings, key, title, subtitle, min, max) {
+    const row = new Adw.ActionRow({ title, subtitle });
+    const scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, min, max, 5);
+    scale.set_hexpand(true);
+    scale.set_size_request(220, -1);
+    scale.set_value(settings.get_int(key));
+    scale.set_format_value_func((_s, v) => `${Math.round(v)}%`);
+    scale.set_draw_value(true);
+    scale.connect('value-changed', () => {
+        const v = Math.round(scale.get_value());
+        if (v !== settings.get_int(key)) settings.set_int(key, v);
+    });
+    const id = settings.connect(`changed::${key}`, () => {
+        const v = settings.get_int(key);
+        if (Math.round(scale.get_value()) !== v) scale.set_value(v);
+    });
+    scale.connect('destroy', () => settings.disconnect(id));
+    row.add_suffix(scale);
     return row;
 }
 
@@ -75,12 +98,24 @@ export default class YTMusicPillPreferences extends ExtensionPreferences {
             PLACES);
         main.add(placeRow);
         settings.bind('play-video', placeRow, 'sensitive', 0);
+        const brRow = percentRow(settings, 'pill-brightness', 'Brightness',
+            'How bright the video is, in the top bar and the floating window (only the picture, the glass and controls stay as they are). Also the slider on the top bar video while you hover it.', 30, 100);
+        main.add(brRow);
+        settings.bind('play-video', brRow, 'sensitive', 0);
+        const hpRow = switchRow(settings, 'float-hide-paused', 'Hide while paused',
+            'On = the video goes away when you pause (the top bar goes back to the small pill, the floating window closes) and comes back when you play. Off = it stays on the paused picture.');
+        main.add(hpRow);
+        settings.bind('play-video', hpRow, 'sensitive', 0);
+        const dimRow = switchRow(settings, 'dim-controls', 'Dim title and buttons',
+            'On = the title and buttons on the video fade down about a second after the pointer leaves, and light up when you hover. Off = they always stay bright. The visualiser and the progress line are always bright.');
+        main.add(dimRow);
+        settings.bind('play-video', dimRow, 'sensitive', 0);
 
         // --- in the top bar
         const barGroup = new Adw.PreferencesGroup({ title: 'In the top bar' });
         videoPage.add(barGroup);
         barGroup.add(comboRow(settings, 'video-size', 'Size for songs',
-            'How much taller the top bar gets while a song\'s video plays', SIZES));
+            'How much taller the top bar gets while a song\'s video plays. Or hover the video and drag its bottom-right corner.', SIZES));
         barGroup.add(comboRow(settings, 'yt-size', 'Size for youtube.com',
             'Windows move down, nothing is covered', YT_SIZES));
         barGroup.add(comboRow(settings, 'tail-style', 'Beside the video',
@@ -96,6 +131,9 @@ export default class YTMusicPillPreferences extends ExtensionPreferences {
                 + 'click the picture to play or pause; scroll on it to change how see-through it is.',
         });
         videoPage.add(floatGroup);
+        floatGroup.add(comboRow(settings, 'float-style', 'Style',
+            'Video alone, or the whole video pill from the top bar (video, rolling title, buttons, visualiser), floating. The button on the window switches too.',
+            FLOAT_STYLES));
         const opRow = new Adw.ActionRow({ title: 'Opacity', subtitle: 'Lower = see through it to your work' });
         const opScale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 20, 100, 5);
         opScale.set_hexpand(true);
@@ -114,8 +152,6 @@ export default class YTMusicPillPreferences extends ExtensionPreferences {
         opScale.connect('destroy', () => settings.disconnect(opId));
         opRow.add_suffix(opScale);
         floatGroup.add(opRow);
-        floatGroup.add(switchRow(settings, 'float-hide-paused', 'Hide while paused',
-            'On = the window goes away when you pause and comes back when you play. Off = it stays on the paused picture.'));
         const resetRow = new Adw.ActionRow({ title: 'Position and size', subtitle: 'Put it back in the bottom-right corner at its normal size' });
         const resetBtn = new Gtk.Button({ label: 'Reset', valign: Gtk.Align.CENTER });
         resetBtn.connect('clicked', () => {

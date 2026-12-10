@@ -365,7 +365,7 @@
 .ytmusic-float-btn {
     color: #ffffff;
     padding: 5px;
-    border-radius: 99px;
+    border-radius: 7px;
     icon-shadow: 0 1px 1px rgba(0, 0, 0, 0.85);
     transition-duration: 120ms;
 }
@@ -377,6 +377,12 @@
 .ytmusic-float-play {
     background-color: rgba(255, 255, 255, 0.18);
     padding: 7px;
+    border-radius: 9px;
+}
+
+/* hovered: the buttons glow softly, as on the video pill */
+.ytmusic-float:hover .ytmusic-float-btn {
+    icon-shadow: 0 0 4px rgba(255, 255, 255, 0.28);
 }
 
 .ytmusic-float-icon {
@@ -396,6 +402,7 @@
     background-color: rgba(230, 30, 40, 0.92);
     padding: 4px;
     margin-left: 2px;
+    border-radius: 99px;
 }
 
 .ytmusic-float-close:hover {
@@ -490,7 +497,7 @@
 .ytmusic-canvas-bright {
     spacing: 4px;
     padding: 0 7px;
-    border-radius: 99px;
+    border-radius: 6px;
     background-color: rgba(0, 0, 0, 0.45);
     border: 1px solid rgba(255, 255, 255, 0.18);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
@@ -506,4 +513,19 @@
     -slider-handle-radius: 5px;
     -barlevel-active-background-color: #ffffff;
     -barlevel-background-color: rgba(255, 255, 255, 0.3);
+}
+
+/* the video pill's resize grip (bottom-right corner, on hover) */
+.ytmusic-canvas-grip {
+}
+
+/* hover labels on the video's buttons (tip.js) */
+.ytmusic-tip {
+    color: #ffffff;
+    background-color: rgba(20, 20, 24, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 7px;
+    padding: 4px 9px;
+    font-size: 11px;
+    font-weight: 600;
 }

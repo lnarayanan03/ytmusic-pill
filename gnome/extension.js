@@ -9,6 +9,7 @@ import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import { PlayerWatcher } from './player.js';
 import { YTMusicIndicator } from './indicator.js';
+import { destroyTips } from './tip.js';
 
 // Quick settings: the song's video in the pill, on or off. Bound to the
 // play-video setting, so the pill and the settings window follow at once.
@@ -88,6 +89,7 @@ export default class YTMusicPillExtension extends Extension {
     }
 
     disable() {
+        destroyTips();
         // the screen is being locked (not the extension switched off or a
         // log out): pause the music before the player is let go
         if (Main.sessionMode.isLocked) this._pauseMusic();

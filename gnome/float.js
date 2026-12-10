@@ -16,7 +16,9 @@ import * as Slider from 'resource:///org/gnome/shell/ui/slider.js';
 import Cairo from 'cairo';
 
 import { FrostEdge, GlassRim, FloatAmbient, WaterDrops } from './glass.js';
-import { squirclePath } from './shape.js';
+import { squirclePath, cornerExt, pillRadius } from './shape.js';
+import { FloatPill } from './floatpill.js';
+import { addTip } from './tip.js';
 
 const MIN_W = 220;
 const MARGIN = 24;
@@ -49,7 +51,9 @@ function iconButton(icon, size, styleClass, onClick) {
 }
 
 export class FloatPlayer {
-    // feed = VideoFeed; ctl = {playPause, next, previous, dock, playing(), title()}
+    // feed = VideoFeed; ctl = {playPause, next, previous, dock, close, playing(),
+    // title(), song(), art(), palette()} plus, for the pill style, the top
+    // bar pill's measures and drawing (see floatpill.js)
     constructor(feed, settings, ctl) {
         this._settings = settings;
         this._ctl = ctl;
@@ -127,12 +131,18 @@ export class FloatPlayer {
         const next = iconButton('media-skip-forward-symbolic', 14, '', () => this._ctl.next?.());
         bottom.add_child(next);
         bottom.add_child(new St.Widget({ x_expand: true }));
+        // the other style: the whole video pill (it has its own switch back)
+        const swap = this._swap = iconButton('audio-x-generic-symbolic', 14, '', () => {
+            this._settings.set_string('float-style', 'pill');
+        });
+        swap.accessible_name = 'Show as the video pill';
+        bottom.add_child(swap);
         // "back to the top bar" sits just left of the opacity slider
         const dock = iconButton('go-top-symbolic', 14, '', () => this._ctl.dock?.());
         dock.accessible_name = 'Back to the top bar';
         bottom.add_child(dock);
         bottom.add_child(new St.Icon({
-            icon_name: 'display-brightness-symbolic', icon_size: 13, style_class: 'ytmusic-float-icon',
+            icon_name: 'view-reveal-symbolic', icon_size: 13, style_class: 'ytmusic-float-icon',
             y_align: Clutter.ActorAlign.CENTER,
         }));
         this._slider = new Slider.Slider((this._opacitySetting() - 20) / 80);
@@ -143,9 +153,23 @@ export class FloatPlayer {
             if (pct !== this._opacitySetting()) this._settings.set_int('float-opacity', pct);
         });
         bottom.add_child(this._slider);
-        this._controls.push(prev, this._play, next, dock, this._slider);
+        this._controls.push(prev, this._play, next, swap, dock, this._slider);
+        // hover labels: each button's name
+        addTip(close, 'Turn the video off');
+        addTip(prev, 'Previous');
+        addTip(this._play, () => (this._ctl.playing?.() ? 'Pause' : 'Play'));
+        addTip(next, 'Next');
+        addTip(swap, 'Show as the video pill');
+        addTip(dock, 'Back to the top bar');
+        addTip(this._slider, 'Opacity');
         this._ui.add_child(bottom);
         this.actor.add_child(this._ui);
+
+        // pill style: the top bar's whole video pill, floating
+        this._fp = new FloatPill(feed, settings, ctl);
+        this.actor.add_child(this._fp.actor);
+        this._applyStyle();
+        this._applyBright();
         // the title and buttons sit UNDER the glass: the rain's drops bend
         // them and catch the light on them, the mist veils them
         this._drops.addOver(this._ui);
@@ -177,8 +201,15 @@ export class FloatPlayer {
             if (key === 'float-opacity') {
                 const v = (this._opacitySetting() - 20) / 80;
                 if (Math.abs(this._slider.value - v) > 0.01) this._slider.value = v;
+                this._fp.syncOpacity();
             } else if (key === 'float-width' || key === 'float-x' || key === 'float-y') {
                 if (!this._drag && !this._saving) this._place();
+            } else if (key === 'float-style') {
+                this._applyStyle();
+                if (this.actor.visible) this._place();
+            } else if (key === 'pill-brightness') {
+                this._applyBright();
+                this._fp.syncOpacity();
             }
         });
 
@@ -187,6 +218,36 @@ export class FloatPlayer {
         Main.layoutManager.addTopChrome(this._amb.actor, { affectsInputRegion: false, trackFullscreen: false });
         Main.layoutManager.addTopChrome(this.actor, { affectsInputRegion: true, trackFullscreen: false });
         this._monId = Main.layoutManager.connect('monitors-changed', () => this._place());
+    }
+
+    // the style setting: the video alone, or the top bar's whole video pill
+    _applyStyle() {
+        this._pill = this._settings.get_string('float-style') === 'pill';
+        for (const a of [this._box, this._shade, this._ui]) a.visible = !this._pill;
+        this._fp.actor.visible = this._pill;
+        this._shapeKey = null;
+    }
+
+    // the video's brightness (a setting, shared with the pill): the picture alone
+    _applyBright() {
+        if (!this._brightFx) {
+            this._brightFx = new Clutter.BrightnessContrastEffect();
+            this._brightFx.enabled = false;
+            this._view.actor.add_effect(this._brightFx);
+        }
+        const pct = Math.max(30, Math.min(100, this._settings.get_int('pill-brightness')));
+        const on = pct < 100;
+        if (this._brightFx.enabled !== on) this._brightFx.enabled = on;
+        if (on) { const b = pct / 100 - 1; this._brightFx.set_brightness_full(b, b, b); }
+    }
+
+    // the whole window's shape: the video's, or the video pill's
+    _shapeAspect() {
+        if (!this._pill) return this._aspect();
+        const sf = St.ThemeContext.get_for_stage(global.stage).scale_factor || 1;
+        const W = this.actor.visible && this.actor.width > 0 ? this.actor.width : this._settings.get_int('float-width') * sf;
+        const ph = this._fp.heightFor(W);
+        return this._fp.widthFor(ph) / ph;
     }
 
     _opacitySetting() {
@@ -208,12 +269,22 @@ export class FloatPlayer {
     _place(w = null, x = null, y = null) {
         const wa = this._workArea();
         const sf = St.ThemeContext.get_for_stage(global.stage).scale_factor || 1;
-        const a = this._aspect();
         let W = w ?? this._settings.get_int('float-width') * sf;
         W = Math.max(MIN_W * sf, Math.min(wa.width * 0.9, W));
-        let H = W / a;
-        if (H > wa.height * 0.85) { H = wa.height * 0.85; W = H * a; }
-        W = Math.round(W); H = Math.round(H);
+        let H;
+        if (this._pill) {
+            // the video pill: as tall as fits the width (its own measures),
+            // then exactly as wide as that pill
+            let ph = Math.max(56 * sf, Math.min(wa.height * 0.85, this._fp.heightFor(W)));
+            ph = Math.round(ph);
+            W = this._fp.widthFor(ph);
+            H = ph;
+        } else {
+            const a = this._shapeAspect();
+            H = W / a;
+            if (H > wa.height * 0.85) { H = wa.height * 0.85; W = H * a; }
+            W = Math.round(W); H = Math.round(H);
+        }
         let X = x ?? this._settings.get_int('float-x');
         let Y = y ?? this._settings.get_int('float-y');
         // -1 = never placed: bottom right, clear of the edges
@@ -223,7 +294,7 @@ export class FloatPlayer {
         Y = Math.round(Math.max(wa.y, Math.min(wa.y + wa.height - H, Y)));
         this.actor.set_position(X, Y);
         this.actor.set_size(W, H);
-        this._placedAspect = a;
+        this._placedAspect = this._pill ? null : this._shapeAspect();
     }
 
     // which border the pointer is on: -1 left/top, 1 right/bottom, 0 none
@@ -233,13 +304,14 @@ export class FloatPlayer {
         if (!ok) return [0, 0];
         const sf = St.ThemeContext.get_for_stage(global.stage).scale_factor || 1;
         const e = EDGE * sf, w = this.actor.width, h = this.actor.height;
-        const ui = this._ui.opacity > 0;
+        const ui = !this._pill && this._ui.opacity > 0;
         // around any button or the slider: never a resize, so a click or an
         // opacity drag is never taken for a resize (and the other way round)
         const g = CLOSE_GAP * sf;
         const boxes = [];
-        if (ui) {
-            for (const a of this._controls) {
+        const ctls = this._pill ? this._fp.controls : ui ? this._controls : [];
+        if (ctls.length) {
+            for (const a of ctls) {
                 if (!a.visible) continue;
                 const [ok2, bx, by] = a.transform_stage_point(px, py);
                 if (ok2 && bx > -g && by > -g && bx < a.width + g && by < a.height + g)
@@ -273,7 +345,7 @@ export class FloatPlayer {
     // a button or the slider: a press there stays a click
     _onControl(ev) {
         for (let a = ev.get_source(); a && a !== this.actor; a = a.get_parent())
-            if (a instanceof St.Button || a === this._slider) return true;
+            if (a instanceof St.Button || a instanceof Slider.Slider) return true;
         return false;
     }
 
@@ -305,7 +377,7 @@ export class FloatPlayer {
         else {
             // the dragged border follows the pointer, the opposite one stays
             // put, the shape stays the video's
-            const a = this._aspect();
+            const a = this._shapeAspect();
             const ww = d.w + dx * d.ex, wh = (d.h + dy * d.ey) * a;
             const w = d.ex && d.ey ? Math.max(ww, wh) : d.ex ? ww : wh;
             this._place(w, d.x, d.y);
@@ -366,10 +438,11 @@ export class FloatPlayer {
             this._frost.update(0, null);
             this._drops.update(false, null);
             this._view.update(dt, false);
+            this._fp.update(dt, false, 0);
             return false;
         }
         // the video's shape changed (another video): keep its proportions
-        if (!this._drag && Math.abs(this._aspect() - (this._placedAspect ?? 0)) > 0.02) this._place();
+        if (!this._drag && !this._pill && Math.abs(this._shapeAspect() - (this._placedAspect ?? 0)) > 0.02) this._place();
         // the window fades in/out as a whole; the slider fades the picture
         const op = Math.round(255 * this._k);
         if (this.actor.opacity !== op) this.actor.opacity = op;
@@ -379,6 +452,7 @@ export class FloatPlayer {
         this._hoverK += (hv - this._hoverK) * Math.min(1, dt * (hv ? 12 : 5));
         if (Math.abs(hv - this._hoverK) < 0.01) this._hoverK = hv;
         const uo = Math.round(255 * this._hoverK);
+        this._drops.overClear = !this._settings.get_boolean('dim-controls');
         if (this._ui.opacity !== uo) this._ui.opacity = uo;
         if (this._shade.opacity !== uo) this._shade.opacity = uo;
         if (this._hoverK > 0) {
@@ -386,6 +460,16 @@ export class FloatPlayer {
             if (this._title.text !== t) this._title.text = t;
             const ic = this._ctl.playing?.() ? 'media-playback-pause-symbolic' : 'media-playback-start-symbolic';
             if (this._play.child.icon_name !== ic) this._play.child.icon_name = ic;
+        }
+        this._fp.update(dt, this._pill, this._hoverK);
+        if (this._pill) {
+            this._view.update(dt, false);
+            this._frost.update(0, null);
+            this._drops.update(false, null);
+            const W = this.actor.width, H = this.actor.height;
+            this._amb.update(this.actor, this._k, this._settings.get_boolean('ambient'), this._hoverK,
+                this._opacitySetting() / 100, cornerExt(pillRadius(H), H, W));
+            return true;
         }
         this._view.update(dt, want);
         try { this._stepGlass(); } catch (e) {
@@ -406,12 +490,12 @@ export class FloatPlayer {
         // colour, both along the video's exact outline
         const glass = this._settings.get_boolean('glass');
         if (this._rim.actor.visible !== glass) this._rim.actor.visible = glass;
-        // the glass (rim) and the rain fade with the video's opacity slider
-        const ro = Math.round(255 * vis);
-        if (this._rim.actor.opacity !== ro) this._rim.actor.opacity = ro;
+        // the opacity slider is for the video alone (like the pill's
+        // brightness): the glass (rim) and the rain stay as they are
+        if (this._rim.actor.opacity !== 255) this._rim.actor.opacity = 255;
         if (glass) this._rim.update(this._hoverK, 1);
         this._drops.update(this._settings.get_boolean('condensation'),
-            { r: [e, e, e, e], amount: 1.0, alpha: vis, vis: 1, pad: true, grow: this._settings.get_string('rain-strength') });
+            { r: [e, e, e, e], amount: 1.0, alpha: 1, vis: 1, pad: true, grow: this._settings.get_string('rain-strength') });
         this._frost.update(glass ? this._hoverK : 0, {
             r: [e, e, e, e], fadeR: 0, pad: true,
             band: Math.max(9 * sf, Math.min(20 * sf, Math.min(w, h) * 0.06)),
@@ -426,7 +510,7 @@ export class FloatPlayer {
     }
 
     // a new song: its condensation starts over
-    newSong() { this._drops.restart(); }
+    newSong() { this._drops.restart(); this._fp.restart(); }
 
     get visible() { return this.actor.visible; }
 

@@ -7,6 +7,7 @@ import Cairo from 'cairo';
 import St from 'gi://St';
 import GObject from 'gi://GObject';
 import Clutter from 'gi://Clutter';
+import Meta from 'gi://Meta';
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import GdkPixbuf from 'gi://GdkPixbuf';
@@ -19,7 +20,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 
-import { pillRadius, squirclePath, cornerExt } from './shape.js';
+import { pillRadius, squirclePath, cornerExt, CORNER_N } from './shape.js';
 import { BeatBridge, Bands } from './bridge.js';
 import { VideoFeed, songKey } from './video.js';
 
@@ -39,6 +40,7 @@ function isAppLogo(pix) {
     }
 }
 import { PillAmbient } from './strip.js';
+import { addTip } from './tip.js';
 import { Beat, STRENGTH, TabKick } from './beat.js';
 import { SoundTap } from './sound.js';
 import { FloatPlayer } from './float.js';
@@ -747,6 +749,8 @@ class NowPlayingCard extends PopupMenu.PopupBaseMenuItem {
 // proportions), at most HUGE_MAX (as big as youtube.com's biggest).
 const BAR_GROW = { small: 40, medium: 64, large: 104, huge: 144 };
 const HUGE_MIN = 144, HUGE_MAX = 260;
+// the corner you drag to size the video pill yourself: its limits (logical px)
+const GRIP_MIN = 24, GRIP_MAX = 400;
 // youtube.com = watching while working: the bar grows more so the video is big
 // enough to watch (logical px; 'same' = as tall as for music)
 const YT_GROW = { same: 0, large: 150, bigger: 200, max: 260 };
@@ -769,12 +773,12 @@ const VIDEO_HOLD_S = 25;      // start of a song: wait at most this long for its
 
 // The video settings (GSettings, written by the settings window and the
 // quick settings "Song video" switch), as one plain object.
-const VIDEO_KEYS = ['play-video', 'video-size', 'yt-size', 'tail-style', 'ambient', 'video-place'];
+const VIDEO_KEYS = ['play-video', 'video-size', 'yt-size', 'video-grow', 'yt-grow', 'tail-style', 'ambient', 'video-place'];
 // visualiser + beat effects (applied live, no relayout)
 const BEAT_KEYS = ['visualizer', 'beat-glow', 'beat-shake', 'beat-pulse', 'beat-strength', 'listen-system'];
 // the floating window looks after these itself
-const FLOAT_KEYS = ['float-opacity', 'float-width', 'float-x', 'float-y', 'float-hide-paused'];
-const LOOK_KEYS = ['glass', 'condensation', 'rain-strength'];
+const FLOAT_KEYS = ['float-opacity', 'float-width', 'float-x', 'float-y', 'float-hide-paused', 'float-style'];
+const LOOK_KEYS = ['glass', 'condensation', 'rain-strength', 'dim-controls'];
 function readBeatConfig(settings) {
     const viz = settings.get_string('visualizer');
     return {
@@ -791,8 +795,11 @@ function readConfig(settings) {
     const yt = settings.get_string('yt-size');
     return {
         playVideo: settings.get_boolean('play-video'),
-        videoSize: size in BAR_GROW ? size : 'medium',
-        ytSize: yt in YT_GROW ? yt : 'large',
+        videoSize: size in BAR_GROW || size === 'custom' ? size : 'medium',
+        ytSize: yt in YT_GROW || yt === 'custom' ? yt : 'large',
+        // custom = the size you dragged the pill's corner to
+        videoGrow: settings.get_int('video-grow'),
+        ytGrow: settings.get_int('yt-grow'),
         tailStyle: settings.get_string('tail-style') === 'reflection' ? 'reflection' : 'glow',
         ambient: settings.get_boolean('ambient'),
         videoPlace: settings.get_string('video-place') === 'float' ? 'float' : 'pill',
@@ -1008,8 +1015,10 @@ class YTMusicIndicator extends PanelMenu.Button {
         this._cClose.set({ visible: false, opacity: 0, x_expand: true, y_expand: true,
             x_align: Clutter.ActorAlign.END, y_align: Clutter.ActorAlign.START });
         this._closeK = 0;
-        // hover: a small brightness slider left of the close button; it
-        // dims the video alone (the title, buttons and glow stay as they are)
+        // hover: a small brightness slider left of the close button; it dims
+        // the video alone (the title, buttons, glass and rain stay as they
+        // are). In the top bar opacity would look the same (the bar behind
+        // is black): see-through is the floating window's slider.
         this._cBright = new St.BoxLayout({
             style_class: 'ytmusic-canvas-bright', visible: false, opacity: 0, reactive: true,
             x_expand: true, y_expand: true, x_align: Clutter.ActorAlign.END, y_align: Clutter.ActorAlign.START,
@@ -1018,13 +1027,13 @@ class YTMusicIndicator extends PanelMenu.Button {
             icon_name: 'display-brightness-symbolic', icon_size: 10, style_class: 'ytmusic-canvas-bright-icon',
             y_align: Clutter.ActorAlign.CENTER,
         }));
-        this._brightSlider = new Slider.Slider((this._settings.get_int('pill-brightness') - 30) / 70);
+        this._brightSlider = new Slider.Slider((this._pillBright() - 30) / 70);
         this._brightSlider.add_style_class_name('ytmusic-canvas-bright-slider');
         this._brightSlider.y_align = Clutter.ActorAlign.CENTER;
         this._brightSlider.accessible_name = 'Brightness of the video pill';
         this._brightSlider.connect('notify::value', () => {
             const pct = Math.round(30 + this._brightSlider.value * 70);
-            if (pct !== this._settings.get_int('pill-brightness')) this._settings.set_int('pill-brightness', pct);
+            if (pct !== this._pillBright()) this._settings.set_int('pill-brightness', pct);
             this._applyBright();
         });
         this._cBright.add_child(this._brightSlider);
@@ -1038,9 +1047,40 @@ class YTMusicIndicator extends PanelMenu.Button {
             a.add_effect(fx);
             return fx;
         });
+        // hover: a grip in the video pill's bottom-right corner; drag it to
+        // make the pill (and the bar) as big as you like, no trip to the
+        // settings window. Remembered as the "Custom" size.
+        this._cGrip = new St.DrawingArea({
+            style_class: 'ytmusic-canvas-grip', reactive: true, track_hover: true, visible: false, opacity: 0,
+            x_expand: true, y_expand: true, x_align: Clutter.ActorAlign.END, y_align: Clutter.ActorAlign.END,
+        });
+        this._cGrip.accessible_name = 'Drag to resize the video';
+        this._cGrip.connect('repaint', a => this._paintGrip(a));
+        // hover labels on the video pill's buttons (not the plain pill)
+        {
+            const playTip = () => (this._player?.playbackStatus === 'Playing' ? 'Pause' : 'Play');
+            addTip(this._cFloat, 'Floating window');
+            addTip(this._cPrev, 'Previous');
+            addTip(this._cPlay, playTip);
+            addTip(this._cNext, 'Next');
+            addTip(this._yFloat, 'Floating window');
+            addTip(this._yPlay, playTip);
+            addTip(this._cClose, 'Turn the video off');
+            addTip(this._cBright, 'Brightness');
+            addTip(this._cGrip, 'Drag to resize');
+        }
+        this._cGrip.connect('button-press-event', (_a, ev) => this._gripPress(ev));
+        this._cGrip.connect('motion-event', (_a, ev) => this._gripMotion(ev));
+        this._cGrip.connect('button-release-event', (_a, ev) => this._gripRelease(ev));
+        this._cGrip.connect('notify::hover', () => {
+            if (this._grip) return;
+            const C = Meta.Cursor;
+            global.display.set_cursor(this._cGrip.hover ? (C.SE_RESIZE ?? C.NWSE_RESIZE ?? C.DEFAULT) : C.DEFAULT);
+        });
         pill.add_child(this._fx);
         pill.add_child(this._cBright);
         pill.add_child(this._cClose);
+        pill.add_child(this._cGrip);
         // the title and buttons on the pill sit UNDER the glass too: the
         // rain's drops bend them and catch the light on them, the mist veils them
         for (const a of [this._canvasBar, this._cTitleBox, this._ytOverlay, this._cClose])
@@ -1067,6 +1107,12 @@ class YTMusicIndicator extends PanelMenu.Button {
                 return;
             }
             if (FLOAT_KEYS.includes(key)) return;
+            if (key === 'pill-brightness') {
+                const v = (this._pillBright() - 30) / 70;
+                if (Math.abs(this._brightSlider.value - v) > 0.01) this._brightSlider.value = v;
+                this._applyBright();
+                return;
+            }
             if (LOOK_KEYS.includes(key)) {
                 this._readLook();
                 this._fxDirty = true;
@@ -1142,6 +1188,24 @@ class YTMusicIndicator extends PanelMenu.Button {
             close: () => this._settings.set_boolean('play-video', false),
             playing: () => !!this._player?.isPlaying,
             title: () => this._song ? [this._song.title, this._song.artist].filter(Boolean).join('  ·  ') : '',
+            // the pill style: the song, its cover and colours
+            song: () => this._song,
+            art: () => this._artSq,
+            palette: () => this._palette ?? DEFAULT_PALETTE,
+            // ... and the top bar's video pill itself: its measures, the
+            // visualiser and its drawing, the rolling title
+            metrics: ph => this._canvasMetrics(ph, false),
+            stepViz: (dt, playing, V, w) => this._stepViz(dt, playing, V, w),
+            drawBars: (cr, V, z, acc, acc2) => this._drawMirrorBars(cr, V, z, acc, acc2),
+            vivid: (c, light) => vivid(c, light),
+            marquee: cls => new Marquee(cls),
+            reflection: () => this._config.tailStyle === 'reflection',
+            progress: () => {
+                const len = this._player?.metadata?.length || 0;
+                if (!(len > 0)) return -1;
+                const pos = this._player?.isPlaying ? this._posEst ?? 0 : this._player?.position ?? 0;
+                return Math.max(0, Math.min(1, pos / len));
+            },
         });
         this._applyVizMode();
 
@@ -1211,12 +1275,13 @@ class YTMusicIndicator extends PanelMenu.Button {
     // Grow / shrink the top bar for the video pill.
     _growPanel(on) {
         const panel = Main.panel;
-        const ytGrow = this._isYT() ? YT_GROW[this._config.ytSize] ?? YT_GROW.large : 0;
-        const extraNow = (ytGrow || this._musicGrow()) + 2 * this._ambRoom();
+        const extraNow = this._growNow() + 2 * this._ambRoom();
         if (on && this._panelGrown && extraNow !== this._growExtra) this._panelGrown = false;   // music <-> youtube: re-size
         if (on === this._panelGrown) return;
         this._panelGrown = on;
         panel.remove_transition('height');
+        // dragging the pill's corner: the bar follows the pointer, no easing
+        const dur = this._grip ? 0 : 300;
         if (on) {
             // tall bar: GNOME's capsule highlights would turn into circles and
             // tall ovals, give every top-bar button a rounded rectangle instead
@@ -1225,7 +1290,8 @@ class YTMusicIndicator extends PanelMenu.Button {
             const sf = St.ThemeContext.get_for_stage(global.stage).scale_factor;
             this._growExtra = extraNow;
             const extra = extraNow * sf;
-            panel.ease({ height: this._panelBaseH + extra, duration: 300, mode: Clutter.AnimationMode.EASE_OUT_QUAD });
+            if (dur) panel.ease({ height: this._panelBaseH + extra, duration: dur, mode: Clutter.AnimationMode.EASE_OUT_QUAD });
+            else panel.height = this._panelBaseH + extra;
         } else if (this._panelBaseH) {
             panel.ease({
                 height: this._panelBaseH, duration: 300, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
@@ -1238,7 +1304,40 @@ class YTMusicIndicator extends PanelMenu.Button {
     // How much taller the bar grows for a song's video. Maximum: as tall as
     // it can be while the whole pill (lead-in + video + tail) still ends
     // before the clock; it never runs under the time.
+    // How much taller the bar is now: the corner being dragged, else the
+    // size setting (youtube.com and songs each have their own)
+    _growNow() {
+        if (this._grip) return this._grip.grow;
+        if (this._isYT()) {
+            if (this._config.ytSize === 'custom') return this._clampGrow(this._config.ytGrow, true);
+            const g = YT_GROW[this._config.ytSize] ?? YT_GROW.large;
+            if (g) return g;
+        }
+        return this._musicGrow();
+    }
+
+    // a dragged size, kept between GRIP_MIN and as tall as the pill can be
+    // while it still ends before the clock
+    _clampGrow(g, yt) {
+        const room = this._clockRoom();
+        const base = this._panelBaseH || Main.panel.height || 32;
+        const sf = St.ThemeContext.get_for_stage(global.stage).scale_factor || 1;
+        // measured once per room / bar / scale / tail (called every frame)
+        const key = `${room}|${base}|${sf}|${yt}|${this._config.tailStyle}`;
+        let max = this._gripMax?.[key];
+        if (max === undefined) {
+            max = GRIP_MAX;
+            if (room) {
+                const fits = v => this._canvasMetrics(Math.round(base + v * sf - 6), yt).width <= room;
+                while (max > GRIP_MIN && !fits(max)) max -= 4;
+            }
+            this._gripMax = { [key]: max };
+        }
+        return Math.round(Math.max(GRIP_MIN, Math.min(max, g)));
+    }
+
     _musicGrow() {
+        if (this._config.videoSize === 'custom') return this._clampGrow(this._config.videoGrow, false);
         const grow = BAR_GROW[this._config.videoSize] ?? BAR_GROW.medium;
         if (this._config.videoSize !== 'huge') return grow;
         const room = this._clockRoom();
@@ -1568,8 +1667,111 @@ class YTMusicIndicator extends PanelMenu.Button {
 
     // the video pill's brightness (setting pill-brightness): the video alone
     // darkened; nothing done at 100% or on the plain pill
+    // the resize grip: one soft, light curve just inside the pill's own
+    // bottom-right corner (the same continuous curve), fading at both ends
+    _paintGrip(area) {
+        const cr = area.get_context();
+        try {
+            const [w, h] = area.get_surface_size();
+            if (w < 4 || h < 4) return;
+            const sf = St.ThemeContext.get_for_stage(global.stage).scale_factor || 1;
+            // (a grip capped smaller than the corner: the curve that still fits)
+            const e = Math.min(this._gripE || Math.min(w, h), Math.min(w, h) / 0.56);
+            // the corner's centre (the grip sits flush in the corner)
+            const cx = w - e, cy = h - e;
+            const d = Math.max(3.5 * sf, e * 0.2);
+            const r = e - d;
+            const pw = 2 / CORNER_N;
+            const pt = th => [cx + r * Math.cos(th) ** pw, cy + r * Math.sin(th) ** pw];
+            const a0 = Math.PI * 0.1, a1 = Math.PI * 0.4, N = 24;
+            const path = () => {
+                cr.newPath();
+                for (let i = 0; i <= N; i++) {
+                    const [x, y] = pt(a0 + (a1 - a0) * i / N);
+                    if (i) cr.lineTo(x, y); else cr.moveTo(x, y);
+                }
+            };
+            // fades in and out along the curve (it runs top-right to bottom-left)
+            const [x0, y0] = pt(a0), [x1, y1] = pt(a1);
+            const fade = (rgb, a) => {
+                const g = new Cairo.LinearGradient(x0, y0, x1, y1);
+                g.addColorStopRGBA(0, rgb, rgb, rgb, 0);
+                g.addColorStopRGBA(0.3, rgb, rgb, rgb, a);
+                g.addColorStopRGBA(0.7, rgb, rgb, rgb, a);
+                g.addColorStopRGBA(1, rgb, rgb, rgb, 0);
+                return g;
+            };
+            cr.setLineCap(Cairo.LineCap.ROUND);
+            // a faint shade under it (readable on a bright picture), a soft
+            // glow, then the line
+            for (const [lw, c, a] of [[3.6 * sf, 0, 0.28], [3.2 * sf, 1, 0.16], [1.6 * sf, 1, 0.85]]) {
+                path();
+                cr.setSource(fade(c, a));
+                cr.setLineWidth(lw);
+                cr.stroke();
+            }
+        } finally {
+            cr.$dispose();
+        }
+    }
+
+    _gripPress(ev) {
+        if (ev.get_button() !== 1 || this._grip) return Clutter.EVENT_STOP;
+        const [px, py] = ev.get_coords();
+        const yt = this._isYT();
+        const g = this._growNow();
+        this._grip = { px, py, yt, start: g, grow: g, ratio: Math.max(1, (this._pill.width || 1) / (this._pill.height || 1)) };
+        this._gripGrab = global.stage.grab(this._cGrip);
+        this._wake();
+        return Clutter.EVENT_STOP;
+    }
+
+    _gripMotion(ev) {
+        const d = this._grip;
+        if (!d) return Clutter.EVENT_PROPAGATE;
+        const [px, py] = ev.get_coords();
+        const sf = St.ThemeContext.get_for_stage(global.stage).scale_factor || 1;
+        // down grows it; so does right (the pill is wider than tall: a
+        // sideways drag counts as much as the height it takes to get there)
+        const dy = (py - d.py) / sf, dx = (px - d.px) / sf / d.ratio;
+        const delta = Math.abs(dy) >= Math.abs(dx) ? dy : dx;
+        const g = this._clampGrow(d.start + delta, d.yt);
+        if (g !== d.grow) {
+            d.grow = g;
+            this._wake();
+        }
+        return Clutter.EVENT_STOP;
+    }
+
+    _gripRelease(ev) {
+        const d = this._grip;
+        if (!d || ev.get_button() !== 1) return Clutter.EVENT_STOP;
+        this._gripGrab?.dismiss();
+        this._gripGrab = null;
+        if (d.grow !== d.start) {
+            // the new size first, then the settings: the settings round trip
+            // then finds nothing changed (no shrink-and-grow again)
+            const [sizeKey, growKey] = d.yt ? ['yt-size', 'yt-grow'] : ['video-size', 'video-grow'];
+            this._config = d.yt
+                ? { ...this._config, ytSize: 'custom', ytGrow: d.grow }
+                : { ...this._config, videoSize: 'custom', videoGrow: d.grow };
+            this._settings.set_int(growKey, d.grow);
+            this._settings.set_string(sizeKey, 'custom');
+        }
+        this._grip = null;
+        global.display.set_cursor(this._cGrip.hover
+            ? (Meta.Cursor.SE_RESIZE ?? Meta.Cursor.NWSE_RESIZE ?? Meta.Cursor.DEFAULT) : Meta.Cursor.DEFAULT);
+        this._wake();
+        return Clutter.EVENT_STOP;
+    }
+
+    _pillBright() {
+        return Math.max(30, Math.min(100, this._settings.get_int('pill-brightness')));
+    }
+
+    // brightness (hover slider and the settings window): the picture alone
     _applyBright(canvas = this._canvasShown) {
-        const pct = this._settings.get_int('pill-brightness');
+        const pct = this._pillBright();
         const on = !!canvas && pct < 100;
         for (const fx of this._brightFx) if (fx.enabled !== on) fx.enabled = on;
         if (on && this._brightPct !== pct) {
@@ -1584,7 +1786,7 @@ class YTMusicIndicator extends PanelMenu.Button {
     // visualiser come up from a slight dim and get a soft glow, and the red
     // close button shows in the top-right corner (hidden otherwise).
     _stepHover(dt, ytv) {
-        const want = this.hover ? 1 : 0;
+        const want = this.hover || this._grip ? 1 : 0;
         this._closeK += (want - this._closeK) * Math.min(1, dt * (want ? 14 : 6));
         if (Math.abs(want - this._closeK) < 0.01) this._closeK = want;
         const k = this._closeK;
@@ -1594,6 +1796,8 @@ class YTMusicIndicator extends PanelMenu.Button {
         const vis = k > 0.02;
         if (this._cClose.visible !== vis) this._cClose.visible = vis;
         if (this._cBright.visible !== vis) this._cBright.visible = vis;
+        if (this._cGrip.opacity !== op) this._cGrip.opacity = op;
+        if (this._cGrip.visible !== vis) this._cGrip.visible = vis;
         this._applyBright();
         if (vis) {
             // inside the rounded corner, clear of the curve
@@ -1604,6 +1808,18 @@ class YTMusicIndicator extends PanelMenu.Button {
             if (key !== this._closeKey) {
                 this._closeKey = key;
                 this._cClose.set_style(`margin-top: ${m}px; margin-right: ${Math.round(m * 1.1)}px;`);
+                // the grip: the same distance in from the bottom-right corner
+                // tucked into the corner: its longest line runs along the
+                // corner's curve, just inside it (a continuous corner reaches
+                // ~0.16 of its extent in from the corner at 45 degrees)
+                // flush in the corner, as big as the corner's curve (at
+                // least an easy target); its curve follows the pill's
+                const ce = cornerExt(pillRadius(ph), ph);
+                this._gripE = ce;
+                // (the curve needs ~0.56 of the extent; kept off the tail's controls)
+                const gs = Math.max(16, Math.min(30, Math.round(ce * 0.62 / sf)));
+                this._cGrip.set_style(`width: ${gs}px; height: ${gs}px; margin-bottom: 0; margin-right: 0;`);
+                this._cGrip.queue_repaint();
             }
             // the brightness slider: same height, just left of the close button
             const cw = Math.round((this._cClose.width || 16 * sf) / sf);
@@ -1621,7 +1837,7 @@ class YTMusicIndicator extends PanelMenu.Button {
         if (want) this._dimK = 1;
         else this._dimK = Math.max(0, (this._dimK ?? 0) - dt * 1.0);
         const dk = this._dimK;
-        const dim = ytv ? 255 : Math.round(120 + 135 * dk * dk * (3 - 2 * dk));
+        const dim = ytv || this._dimOn === false ? 255 : Math.round(120 + 135 * dk * dk * (3 - 2 * dk));
         for (const a of [this._canvasBar, this._cTitleBox])
             if (a.opacity !== dim) a.opacity = dim;
         if (want) this._pill.add_style_class_name('ytmusic-canvas-hot');
@@ -1632,6 +1848,8 @@ class YTMusicIndicator extends PanelMenu.Button {
     // video's shader draws (video.js, canvas mode), melting into the tail.
     _readLook() {
         this._glassOn = this._settings.get_boolean('glass');
+        this._dimOn = this._settings.get_boolean('dim-controls');
+        if (this._pillDrops) this._pillDrops.overClear = !this._dimOn;
         // the plain pill gets the glass finish too (no rain there): its
         // buttons, the title and the poster each a small pane of glass
         if (this._glassOn) this._pillContent?.add_style_class_name('ytmusic-glass');
@@ -1903,7 +2121,8 @@ class YTMusicIndicator extends PanelMenu.Button {
                 const fi = Math.round(icon * 0.8);
                 this._yFloat.child.icon_size = fi;
                 this._yFloat.set_style(`padding: ${pad}px; border-radius: ${Math.round((fi + pad * 2) * 0.3)}px;`);
-                this._yTime.set_style(`font-size: ${cl(ph * 0.075, 10, 14)}px;`);
+                // clear of the resize grip in the corner
+                this._yTime.set_style(`font-size: ${cl(ph * 0.075, 10, 14)}px; margin-right: ${Math.max(14, Math.min(20, Math.round(ph / (St.ThemeContext.get_for_stage(global.stage).scale_factor || 1) * 0.13))) + 4}px;`);
                 this._yTitle.set_style(`font-size: ${cl(ph * 0.085, 11, 15)}px;`);
                 this._ytOverlay.set_style(`padding: 0 ${cl(ph * 0.05, 6, 14)}px ${cl(ph * 0.1, 10, 22)}px; spacing: ${cl(ph * 0.04, 4, 10)}px;`);
             }
@@ -2225,11 +2444,12 @@ class YTMusicIndicator extends PanelMenu.Button {
         // moment the bar goes back to the normal pill; play grows it again
         if (this._player?.playbackStatus === 'Paused' && !this._hold) this._pausedAt ||= now;
         else this._pausedAt = 0;
-        const pausedLong = this._pausedAt > 0 && now - this._pausedAt > 1e6;
+        // a setting (Preferences, Video): some like the video to stay up on
+        // the paused picture, in the top bar and in the floating window
+        const pausedLong = this._pausedAt > 0 && now - this._pausedAt > 1e6
+            && this._settings.get_boolean('float-hide-paused');
         this._canvasOn = keep && !floatMode && !pausedLong;
-        // paused: the floating window goes away too (a setting: some like it
-        // to stay up on the paused picture)
-        const floatHide = pausedLong && this._settings.get_boolean('float-hide-paused');
+        const floatHide = pausedLong;
         const floatOn = this._float.update(dt, keep && floatMode && vid && !floatHide);
         this._popupVideo.update(dt, popup);
         if (popup) this._popupStage.queue_repaint();
@@ -2257,7 +2477,7 @@ class YTMusicIndicator extends PanelMenu.Button {
             this._canvasBar.visible = canvas;
             this._cTitleBox.visible = canvas && !this._cvYT;
             this._viz.visible = canvas;
-            if (!canvas) { this._closeK = 0; this._cClose.visible = false; this._cClose.opacity = 0; this._cBright.visible = false; this._cBright.opacity = 0; }
+            if (!canvas) { this._closeK = 0; this._cClose.visible = false; this._cClose.opacity = 0; this._cBright.visible = false; this._cBright.opacity = 0; this._cGrip.visible = false; this._cGrip.opacity = 0; }
             this._applyBright(canvas);
             if (!canvas) { this._ytOverlay.visible = false; this._ytOverlay.opacity = 0; this._ytK = 0; }
             // the video and its glow cover the whole pill: the normal background would peek out
@@ -2971,6 +3191,9 @@ class YTMusicIndicator extends PanelMenu.Button {
     }
 
     destroy() {
+        if (this._gripGrab) { this._gripGrab.dismiss(); this._gripGrab = null; }
+        if (this._grip || this._cGrip?.hover) global.display.set_cursor(Meta.Cursor.DEFAULT);
+        this._grip = null;
         this._stopPolling();
         if (this._artRecheck) GLib.source_remove(this._artRecheck);
         this._artRecheck = 0;

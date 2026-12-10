@@ -27,6 +27,7 @@ up in GNOME's media controls.
 - [Troubleshooting](#troubleshooting)
 - [How it works](#how-it-works)
 - [Privacy](#privacy)
+- [What's new in 2.2.0](#whats-new-in-220)
 - [What's new in 2.1.0](#whats-new-in-210)
 - [What's new in 2.0.0](#whats-new-in-200)
 
@@ -201,7 +202,9 @@ Caches in `~/.cache/ytmusic-pill/` are safe to delete at any time.
 | Click the pill | Opens the card with seek bar, volume and a big video |
 | Right-click the pill | Opens the settings |
 | Buttons in the pill | Move video to floating window (down arrow) · previous · play/pause · next |
-| Hover the video in the top bar | Lights up the buttons and shows a red **✕** |
+| Hover the video in the top bar | Lights up the buttons and shows a brightness slider and a red **✕** |
+| Top-bar video: drag the bottom-right corner | Resizes the video pill (saved as a custom size) |
+| Hover any button on the video | Shows the button's name |
 | Red **✕** on the top-bar video | Turns the video off; the music keeps playing (turn it back on with *Show the video*) |
 | Pause | After a second, the pill shrinks back to the normal pill |
 | Quick settings → **Song video** | Turns the video on or off |
@@ -209,6 +212,7 @@ Caches in `~/.cache/ytmusic-pill/` are safe to delete at any time.
 | Floating window: drag an edge or corner | Resizes it |
 | Floating window: click | Play / pause |
 | Floating window: scroll | Changes the opacity |
+| Floating window: **swap** button | Switches between the video alone and the whole video pill |
 | Floating window: **up arrow** button (left of the opacity slider) | Sends the video back to the top bar |
 | Floating window: **✕** | Closes the video; the music keeps playing (turn it back on with *Show the video*) |
 | Lock the screen / sleep | Pauses the music |
@@ -228,6 +232,9 @@ needs you to log out and back in.
 | --- | --- | --- |
 | **Show the video** | **on** / off | Plays the song's video. Off = the plain music pill. Same as the "Song video" quick setting. |
 | **Where it plays** | **In the top bar** / In a floating window | Top bar: the pill becomes the video. Floating window: the pill stays small, and the video gets its own window. |
+| **Brightness** | 30–**100**% | How bright the video picture is, in the top bar and the floating window. The glass and controls stay as they are. Also the slider on the top-bar video. |
+| **Hide while paused** | **on** / off | On = the video goes away when you pause (the top bar goes back to the small pill, the floating window closes) and comes back when you play. Off = it stays on the paused picture. |
+| **Dim title and buttons** | **on** / off | On = the title and buttons fade down a second after the pointer leaves. Off = they always stay bright. The visualiser and progress line are always bright. |
 
 *In the top bar* (shown when the video plays in the top bar):
 
@@ -242,8 +249,8 @@ needs you to log out and back in.
 
 | Setting | Options (default **bold**) | What it does |
 | --- | --- | --- |
+| **Style** | **Video alone** / Video pill | Video pill = the whole top-bar video pill (video, rolling title, buttons, visualiser) floating. The swap button on the window switches too. |
 | **Opacity** | 20–**100**% | Lower lets you see your work through the video. You can also scroll on the window. |
-| **Hide while paused** | **on** / off | On = the window goes away when you pause and comes back when you play. Off = it stays on the paused picture. |
 | **Position and size → Reset** | button | Puts the window back in the bottom-right corner at its normal size. |
 
 ### Visualiser page
@@ -328,6 +335,24 @@ Everything runs on your computer. The browser extension sends only numbers
 For other apps, the pill reads only sound *levels* from the output and never
 from the microphone. It doesn't record or save any audio, and it has no
 accounts and no telemetry.
+
+## What's new in 2.2.0
+
+- **Floating video pill**: the floating window can now be the whole top-bar
+  video pill (video, rolling title, buttons, visualiser, glass and rain), not
+  only the video. Switch with the new swap button or *Floating window → Style*.
+  The top bar keeps the small music pill while it floats.
+- **Resize the top-bar video by dragging**: hover it and drag the curved grip in
+  the bottom-right corner.
+- **Hover labels** on the buttons of the video pill and the floating window.
+- **Dim title and buttons** setting: turn it off to keep them always bright. The
+  mist stays, drawn as a soft glow round the letters so they stay sharp.
+- **Brightness** applies to the floating window too, and is also in Settings.
+  The floating window's opacity now fades only the video; the glass rim and the
+  rain stay.
+- **Hide while paused** moved to *Song video* and now applies to the top-bar
+  video too.
+- Fixed: text and buttons spilling into the rounded corners at small sizes.
 
 ## What's new in 2.1.0
 

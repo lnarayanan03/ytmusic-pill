@@ -15,6 +15,7 @@
         <choice value='medium'/>
         <choice value='large'/>
         <choice value='huge'/>
+        <choice value='custom'/>
       </choices>
       <default>'medium'</default>
       <summary>How much taller the top bar grows while a song's video plays</summary>
@@ -26,9 +27,22 @@
         <choice value='large'/>
         <choice value='bigger'/>
         <choice value='max'/>
+        <choice value='custom'/>
       </choices>
       <default>'large'</default>
       <summary>How much taller the top bar grows while a youtube.com video plays</summary>
+    </key>
+
+    <key name="video-grow" type="i">
+      <default>64</default>
+      <range min="24" max="400"/>
+      <summary>Custom growth for songs (logical px), used when video-size is custom (set by dragging the pill's corner)</summary>
+    </key>
+
+    <key name="yt-grow" type="i">
+      <default>150</default>
+      <range min="24" max="400"/>
+      <summary>Custom growth for youtube.com (logical px), used when yt-size is custom (set by dragging the pill's corner)</summary>
     </key>
 
     <key name="tail-style" type="s">
@@ -72,14 +86,26 @@
       <default>'more'</default>
       <summary>How the rain builds over a song: stays light, a bit stronger, or stronger</summary>
     </key>
+    <key name="float-style" type="s">
+      <choices>
+        <choice value='video'/>
+        <choice value='pill'/>
+      </choices>
+      <default>'video'</default>
+      <summary>Floating window style: the video alone, or the whole video pill (video, title, buttons, visualiser)</summary>
+    </key>
     <key name="float-hide-paused" type="b">
       <default>true</default>
-      <summary>Hide the floating video window while the song is paused</summary>
+      <summary>Hide the video (top bar and floating window) while the song is paused</summary>
+    </key>
+    <key name="dim-controls" type="b">
+      <default>true</default>
+      <summary>Dim the title and buttons on the video (top bar and floating pill) when the pointer leaves; off = always bright. The visualiser and the progress line always stay bright.</summary>
     </key>
     <key name="pill-brightness" type="i">
       <default>100</default>
       <range min="30" max="100"/>
-      <summary>How bright the video pill is (percent)</summary>
+      <summary>How bright the video is, in the pill and the floating window (percent; the top bar video's hover slider and the settings window)</summary>
     </key>
     <key name="float-opacity" type="i">
       <default>100</default>

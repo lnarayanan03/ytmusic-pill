@@ -381,8 +381,9 @@ export class FloatAmbient {
 
     // win: the float actor; alpha 0..1 = how much of it shows; glowOn =
     // the ambient setting; hover 0..1 lights it up (the hover glow, even
-    // with ambient off); vis 0..1 = how solid the picture is (its light dims with it)
-    update(win, alpha, glowOn, hover = 0, vis = 1) {
+    // with ambient off); vis 0..1 = how solid the picture is (its light dims with it);
+    // rExt = the window's corner extent (null: the plain video's)
+    update(win, alpha, glowOn, hover = 0, vis = 1, rExt = null) {
         const on = !!this._fx && alpha > 0.004 && win.visible;
         if (this.actor.visible !== on) this.actor.visible = on;
         if (!on) return;
@@ -394,7 +395,7 @@ export class FloatAmbient {
         const x = Math.round(win.x - M), y = Math.round(win.y - M), W = W0 + 2 * M, H = H0 + 2 * M;
         if (this.actor.x !== x || this.actor.y !== y) this.actor.set_position(x, y);
         if (this.actor.width !== W || this.actor.height !== H) this.actor.set_size(W, H);
-        const R = Math.max(0, Math.min(Math.min(16, H0 * 0.1) * 1.9, H0 / 2, W0 / 2));
+        const R = rExt ?? Math.max(0, Math.min(Math.min(16, H0 * 0.1) * 1.9, H0 / 2, W0 / 2));
         const glow = ((glowOn ? 0.3 : 0) + 0.5 * hover) * vis;
         const a = Math.round(alpha * 100) / 100;
         const key = `${W}x${H}|${M}|${R}|${glow.toFixed(2)}|${a}|${vis.toFixed(2)}`;
@@ -481,6 +482,7 @@ uniform float vx0;      // the picture's span across this actor (units): x start
 uniform float vvw;      //   and width (the pill's tail beside it has no picture)
 uniform float seed;
 uniform float over;     // 1: drawn on a layer of controls (title, buttons) under the glass
+uniform float clear;    // 1: the controls stay fully bright; the mist glows softly round them
 uniform float cw;       //   that layer's size (units)
 uniform float ch;
 uniform float ox;       //   and where it sits on the glass (units)
@@ -697,8 +699,16 @@ void main() {
         vec4 o = base;
         if (fog > 0.003) {
             vec4 bl = (ctl(pc + vec2(1.5, 0.0)) + ctl(pc - vec2(1.5, 0.0)) + ctl(pc + vec2(0.0, 1.5)) + ctl(pc - vec2(0.0, 1.5))) * 0.25;
-            o = mix(o, bl, clamp(fog * 1.4, 0.0, 0.5));
-            o *= 1.0 - clamp(fog * 0.55, 0.0, 0.22);
+            if (clear > 0.5) {
+                // dimming off (setting): the mist is still there, as a soft
+                // misty glow spreading round them (light through fog), but
+                // the title and buttons themselves stay fully bright
+                vec4 gl = (bl + (ctl(pc + vec2(3.0, 0.0)) + ctl(pc - vec2(3.0, 0.0)) + ctl(pc + vec2(0.0, 3.0)) + ctl(pc - vec2(0.0, 3.0))) * 0.25) * 0.5;
+                o = max(o, gl * clamp(fog * 2.4, 0.0, 0.75));
+            } else {
+                o = mix(o, bl, clamp(fog * 1.4, 0.0, 0.5));
+                o *= 1.0 - clamp(fog * 0.55, 0.0, 0.22);
+            }
         }
         if (drop > 0.002) {
             float sl = clamp(length(ns) * 28.0, 0.0, 1.0);
@@ -835,6 +845,7 @@ export class WaterDrops {
             if (!o.fx.enabled) o.fx.enabled = true;
             const [ax, ay] = a.get_transformed_position();
             for (const [n, v] of vals) o.fx.set_uniform_value(n, f(v));
+            o.fx.set_uniform_value('clear', f(this.overClear ? 1 : 0));
             o.fx.set_uniform_value('cw', f(cw));
             o.fx.set_uniform_value('ch', f(ch));
             o.fx.set_uniform_value('ox', f((ax - gx) * k));
